@@ -1,0 +1,37 @@
+# =====================================================================
+# .gitignore — mt5-backtest-server
+# Rien de secret ni de généré ne doit partir sur GitHub.
+# Vérifiez ce fichier avant chaque premier commit d'un nouveau dossier.
+# =====================================================================
+
+# --- Secrets ---------------------------------------------------------
+# Le jeton Discord et toute autre valeur sensible vivent dans .env,
+# uniquement sur la VM. Seul le modèle .env.example est versionné.
+.env
+*.env
+!.env.example
+
+# --- Rapports de backtest (générés par MT5) ----------------------------
+# On garde le dossier grâce au fichier .gitkeep, mais pas son contenu.
+reports/*
+!reports/.gitkeep
+
+# --- Fichiers MetaTrader générés ------------------------------------
+# .ex5 = robot compilé (on versionne seulement le source .mq5)
+*.ex5
+*.ex4
+# Journaux de compilation et du testeur
+*.log
+
+# --- Python ----------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Éditeurs et systèmes --------------------------------------------
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
