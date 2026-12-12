@@ -8,3 +8,4 @@ Une ligne par étape validée ou par décision importante. Les plus récentes en
 | 12/12/2026 | 0. Préparation | ISO Windows Server 2025 Évaluation FR (build 26100.32230) et `virtio-win-0.1.302.iso` téléversées dans `local (VedisLab)` |
 | 12/12/2026 | 0. Préparation | Étape validée. LXC 200 Minecraft conservé arrêté (démarrage à la demande, pas au boot). Capacité VedisLab : 4 threads (i3-4150), 11,6 Gio de RAM dont 4,8 utilisés avec PBS, `local-lvm` 181 Go dont 12 utilisés |
 | 12/12/2026 | 1. VM | VM 202 `mt5-backtest` créée et installée (Windows Server 2025 Éval, VirtIO, agent QEMU, MAJ, IP fixe 192.168.1.200, RDP limité au LAN, alimentation, heure) |
+| 12/12/2026 | 2. Outils | Git, Python 3.14 et VS Code installés dans la VM via winget (portée machine) ; dépôt cloné dans `C:\mt5-backtest-server` |
