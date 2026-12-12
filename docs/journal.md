@@ -10,3 +10,4 @@ Une ligne par étape validée ou par décision importante. Les plus récentes en
 | 12/12/2026 | 1. VM | VM 202 `mt5-backtest` créée et installée (Windows Server 2025 Éval, VirtIO, agent QEMU, MAJ, IP fixe 192.168.1.200, RDP limité au LAN, alimentation, heure) |
 | 12/12/2026 | 2. Outils | Git, Python 3.14 et VS Code installés dans la VM via winget (portée machine) ; dépôt cloné dans `C:\mt5-backtest-server` |
 | 12/12/2026 | 3. MetaTrader 5 | MT5 portable dans `C:\MT5`, compte démo MetaQuotes-Demo, DLL/WebRequest/MCP désactivés ; premier backtest Moving Average EURUSD H1 réussi (qualité 99 %) |
+| 12/12/2026 | 4. Backtest automatisé | `tester/moving-average-eurusd-h1.ini` (lancement `/portable /config:`) puis `scripts/Lancer-Backtest.ps1` : génère le .ini, lance MT5, attend sa fermeture et range le rapport .htm + 4 images .png dans `reports\<nom>\` (test validé en 10 s) |

@@ -49,4 +49,23 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 
 ## Installation et utilisation
 
-*(à compléter au fil des étapes — voir `docs/`)*
+- Création de la VM : [`docs/installation-vm.md`](docs/installation-vm.md)
+- Installation de MetaTrader 5 : [`docs/installation-mt5.md`](docs/installation-mt5.md)
+
+### Lancer un backtest à la main (dans la VM, MT5 fermé)
+
+```powershell
+Set-Location C:\mt5-backtest-server
+.\scripts\Lancer-Backtest.ps1 -Expert "Examples\Moving Average\Moving Average" -Symbole EURUSD -Periode H1 -Du 2024.01.01 -Au 2025.12.31
+```
+
+Le script génère la configuration du testeur, lance MT5 en mode portable, attend la fin du test, puis range dans `reports\<nom-du-test>\` :
+
+| Fichier | Contenu |
+| --- | --- |
+| `<nom>.htm` | Rapport complet du testeur |
+| `<nom>.png` | Courbe de capital (solde et fonds) |
+| `<nom>-hst.png` | Histogramme des résultats des trades |
+| `<nom>-mfemae.png` | Gains et pertes latents maximaux par trade (MFE/MAE) |
+| `<nom>-holding.png` | Durées de détention des positions |
+| `<nom>.ini` | Configuration utilisée, pour rejouer le test à l'identique |
