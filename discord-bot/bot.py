@@ -19,9 +19,16 @@ import subprocess
 from datetime import timedelta
 from pathlib import Path
 
-import discord
-from discord import app_commands
-from dotenv import load_dotenv
+import truststore
+
+# Vérification des certificats HTTPS par le magasin de certificats de Windows
+# (sinon Python ne trouve pas l'autorité racine de discord.com sur un Windows neuf).
+# Doit être appelé avant tout import qui ouvre des connexions HTTPS.
+truststore.inject_into_ssl()
+
+import discord  # noqa: E402
+from discord import app_commands  # noqa: E402
+from dotenv import load_dotenv  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
