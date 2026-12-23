@@ -1,9 +1,9 @@
 /* Résultats : la liste des tests d'un bot, la page d'un test et la comparaison entre bots.
-   Deux onglets d'un test ont leur propre fichier : « Rejouer » dans rejeu.js, « Analyse » dans analyse.js. */
+   Deux onglets d'un test ont leur propre fichier : « Rejouer » dans rejeu.js, « Analyse » dans etude.js. */
 
 import {$, $$, api, bandeau, decimales, duree, esc, euros, fenetre, heure, icone, jour, lexique, nb, pluriel, signe, txt, typo} from "./outils.js";
 import {A, actif, aMoi, bot, ecarts, enCours, ETATS, facteurDe, facteurTexte, kraken, nomTest, reperes, testsDe, unite, valeur, verification} from "./donnees.js";
-import {analyseEntiere, GRAPHES, pageAnalyse, parcours, SORTIES} from "./analyse.js";
+import {analyseEntiere, GRAPHES, pageAnalyse, parcours, SORTIES} from "./etude.js";
 import {bilan, tracerMarches} from "./bilan.js";
 import {commentaire, sansTrade, suites} from "./conseils.js";
 import {dessinTrade, tracerCapital, tracerColonnes, tracerComparaison} from "./graphiques.js";

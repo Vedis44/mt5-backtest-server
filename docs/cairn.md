@@ -99,7 +99,7 @@ Set-Location C:\mt5-backtest-server
 .\scripts\Mettre-A-Jour-Atelier.ps1
 ```
 
-Le script récupère la dernière version, compile les robots et redémarre la page web. Résultat attendu à la fin : `[OK] Cairn MT5 est à jour, version 7.` Le numéro s'affiche aussi en bas de la fenêtre de votre compte.
+Le script récupère la dernière version, compile les robots et redémarre la page web. Résultat attendu à la fin : `[OK] Cairn MT5 est à jour`, suivi du numéro de version. Ce numéro s'affiche aussi en bas de la fenêtre de votre compte.
 
 Vos bots, vos tests et les accès sont conservés.
 
@@ -134,6 +134,7 @@ La page **Stratégies** recueille les règles exactes d'une stratégie, avec des
 | MetaTrader n'a produit aucun résultat | Vérifiez le nom exact du symbole dans MetaTrader et les dates. Les dernières lignes du journal sont affichées dans le test |
 | Le robot n'a pas reçu les réglages | Le fichier `.set` n'a pas été lu. Regardez `reports\web\<test>\test.ini` |
 | Aucun trade | La page du test en donne la raison |
+| Cairn n'a pas pu se charger, ou la page reste sur « Chargement » | Un bloqueur de publicités arrête sans doute un fichier : désactivez-le pour cette adresse. Si le fichier est nouveau, renommez-le (voir « L'affichage, fichier par fichier ») |
 
 ## Fichiers
 
@@ -156,6 +157,8 @@ La page **Stratégies** recueille les règles exactes d'une stratégie, avec des
 
 Aucun outil à installer : modifiez un fichier de `web/static/`, puis rechargez la page.
 
+Si vous ajoutez un fichier, cherchez d'abord son nom dans la [liste EasyPrivacy](https://easylist.to/easylist/easyprivacy.txt). Les bloqueurs de publicités arrêtent ceux qui y figurent, comme `/analyse.js`, même sur votre réseau.
+
 | Fichier | Contenu |
 | --- | --- |
 | `textes.js`, `guide.js` | Toutes les explications, le guide et le lexique. C'est ici qu'on corrige une phrase |
@@ -165,12 +168,13 @@ Aucun outil à installer : modifiez un fichier de `web/static/`, puis rechargez 
 | `editeur.js` | Création et réglage d'un bot, étape par étape |
 | `lancement.js` | Fenêtre de test |
 | `resultats.js`, `graphiques.js` | Résultats, comparaison, rapport à imprimer et graphiques |
-| `analyse.js`, `bilan.js` | Analyse détaillée d'un test, et suivi d'un bot test après test |
+| `etude.js`, `bilan.js` | Analyse détaillée d'un test, et suivi d'un bot test après test |
 | `rejeu.js`, `scene.js`, `recit.js` | Lecture au ralenti : commandes, dessin des bougies, phrases qui expliquent chaque décision |
 | `plan.js` | Schéma d'un trade, dessiné d'après les réglages |
 | `conseils.js` | Résumé du bot en français, points à vérifier, commentaire des résultats |
 | `surprise.js` | Code secret |
 | `donnees.js`, `outils.js`, `theme.js` | Petites fonctions communes |
+| `secours.js` | Message affiché quand un fichier de la page n'arrive pas |
 | `icone.svg`, `photos/` | Icône et photos des menus |
 | `barlow-*.woff2` | Police Barlow, sous licence OFL |
 
