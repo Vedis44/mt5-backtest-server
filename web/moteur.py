@@ -141,11 +141,17 @@ def executer(test):
         if not source:
             raise TestEchoue("MetaTrader n'a produit aucun résultat. Vérifiez le nom du symbole et les dates.\n"
                              + dernier_journal())
-        resultat = analyse.lire(source.read_text(encoding="ascii", errors="replace"), ident)
-        source.unlink()
-        return resultat
+        # Gardé avec le test : les graphiques des trades y lisent leurs bougies
+        fichier = dossier / "resultat.csv"
+        shutil.move(str(source), fichier)
+        return analyse.lire(fichier.read_text(encoding="ascii", errors="replace"), ident)
     finally:
         fichier_set.unlink(missing_ok=True)
+
+
+def effacer_fichiers(ident):
+    """Supprime les fichiers d'un test supprimé."""
+    shutil.rmtree(RAPPORTS / ident, ignore_errors=True)
 
 
 def annuler(ident):

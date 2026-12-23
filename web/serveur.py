@@ -13,12 +13,14 @@ Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), M
 
 import os
 import re
+import shutil
 import secrets
 import time
 from datetime import date, timedelta
 
-from flask import Flask, abort, jsonify, request, send_from_directory, session
+from flask import Flask, abort, g, jsonify, request, send_from_directory, session
 
+import analyse
 import base
 import moteur
 import reglages
@@ -26,8 +28,11 @@ import utilisateurs
 
 MAX_FILE = 60          # tests en attente au plus
 MAX_VARIANTES = 12     # valeurs essayées d'un coup au plus
+MAX_IMAGES = 4         # captures jointes à un setup au plus
+IMAGES = base.DONNEES / "images"
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
+app.json.sort_keys = False     # garde l'ordre de reglages.json
 
 
 def cle_secrete():
@@ -43,13 +48,16 @@ def cle_secrete():
 # ---------------------------------------------------------------------------
 
 echecs = {}            # adresse : [nombre d'échecs, heure du dernier]
-PUBLIC = {"accueil", "static", "connexion"}
+PUBLIC = {"accueil", "static", "connexion", "accepter_invitation"}
 
 
 @app.before_request
 def proteger():
-    if request.endpoint not in PUBLIC and session.get("nom") not in utilisateurs.lire():
+    compte = utilisateurs.lire().get(session.get("nom"))
+    connecte = compte and session.get("marque") == utilisateurs.marque(compte)
+    if request.endpoint not in PUBLIC and not connecte:
         return jsonify(erreur="Connectez-vous."), 401
+    g.nom, g.admin = (session["nom"], compte["admin"]) if connecte else (None, False)
     # Un autre site ne peut pas envoyer cet en-tête à votre insu
     if request.method != "GET" and request.headers.get("X-Atelier") != "1":
         return jsonify(erreur="Requête refusée."), 403
@@ -72,6 +80,23 @@ def reglage_invalide(e):
     return jsonify(erreur=str(e)), 400
 
 
+def ouvrir_session(nom):
+    session.clear()
+    session["nom"] = nom
+    session["marque"] = utilisateurs.marque(utilisateurs.lire()[nom])
+    session.permanent = True
+
+
+def reserve_admin():
+    if not g.admin:
+        abort(403)
+
+
+@app.errorhandler(403)
+def interdit(e):
+    return jsonify(erreur="Vous n'avez pas le droit de faire cela."), 403
+
+
 @app.get("/")
 def accueil():
     return send_from_directory("static", "index.html")
@@ -88,9 +113,7 @@ def connexion():
         echecs[request.remote_addr] = (1 if time.time() - quand >= 300 else n + 1, time.time())
         return jsonify(erreur="Nom ou mot de passe incorrect."), 403
     echecs.pop(request.remote_addr, None)
-    session.clear()
-    session["nom"] = nom
-    session.permanent = True
+    ouvrir_session(nom)
     return jsonify(ok=True)
 
 
@@ -100,8 +123,60 @@ def deconnexion():
     return jsonify(ok=True)
 
 
+@app.post("/api/motdepasse")
+def changer_motdepasse():
+    d = corps()
+    if not utilisateurs.verifier(g.nom, str(d.get("ancien", ""))):
+        return jsonify(erreur="Le mot de passe actuel est incorrect."), 400
+    utilisateurs.enregistrer(g.nom, motdepasse_valide(d), g.admin)
+    ouvrir_session(g.nom)
+    return jsonify(ok=True)
+
+
+def motdepasse_valide(d):
+    mdp = str(d.get("motdepasse", ""))
+    if not utilisateurs.LONGUEUR_MIN <= len(mdp) <= 200:
+        raise reglages.ReglageInvalide(f"Choisissez un mot de passe d'au moins {utilisateurs.LONGUEUR_MIN} caractères.")
+    return mdp
+
+
+@app.post("/api/invitation")
+def accepter_invitation():
+    d = corps()
+    nom = utilisateurs.accepter(str(d.get("jeton", "")), motdepasse_valide(d))
+    if not nom:
+        return jsonify(erreur="Ce lien a expiré ou a déjà servi. Demandez-en un nouveau."), 400
+    ouvrir_session(nom)
+    return jsonify(ok=True)
+
+
+@app.get("/api/acces")
+def liste_acces():
+    reserve_admin()
+    return jsonify(comptes=[{"nom": n, "admin": c["admin"]} for n, c in utilisateurs.lire().items()],
+                   invitations=[i["nom"] for i in utilisateurs.invitations().values()])
+
+
+@app.post("/api/acces")
+def inviter():
+    reserve_admin()
+    nom = str(corps().get("nom", "")).strip().lower()
+    if not utilisateurs.nom_valide(nom):
+        raise reglages.ReglageInvalide("Le nom doit faire 2 à 30 lettres ou chiffres, sans accent ni espace.")
+    return jsonify(nom=nom, jeton=utilisateurs.inviter(nom))
+
+
+@app.delete("/api/acces/<nom>")
+def retirer_acces(nom):
+    reserve_admin()
+    if nom == g.nom:
+        return jsonify(erreur="Vous ne pouvez pas retirer votre propre accès."), 400
+    utilisateurs.supprimer(nom)
+    return jsonify(ok=True)
+
+
 # ---------------------------------------------------------------------------
-# Données
+# Données. Chacun voit tout, mais ne modifie que ce qui est à lui
 # ---------------------------------------------------------------------------
 
 def corps():
@@ -117,6 +192,13 @@ def bot_ou_404(ident):
     return base.bot(ident) or abort(404)
 
 
+def bot_modifiable(ident):
+    b = bot_ou_404(ident)
+    if b["auteur"] != g.nom and not g.admin:
+        abort(403)
+    return b
+
+
 @app.get("/api/definition")
 def definition():
     return jsonify(reglages.DEFINITION)
@@ -124,19 +206,19 @@ def definition():
 
 @app.get("/api/etat")
 def etat():
-    return jsonify(nom=session["nom"], bots=base.bots(), tests=base.tests(), message=moteur.etat["message"],
+    return jsonify(nom=g.nom, admin=g.admin, bots=base.bots(), tests=base.tests(), idees=base.idees(), message=moteur.etat["message"],
                    robot=moteur.FICHIER_ROBOT.exists())
 
 
 @app.post("/api/bots")
 def creer_bot():
     d = corps()
-    return jsonify(id=base.creer_bot(nom_valide(d), reglages.verifier(d.get("params", {}))))
+    return jsonify(id=base.creer_bot(nom_valide(d), reglages.verifier(d.get("params", {})), g.nom))
 
 
 @app.put("/api/bots/<ident>")
 def modifier_bot(ident):
-    bot_ou_404(ident)
+    bot_modifiable(ident)
     d = corps()
     base.modifier_bot(ident, nom_valide(d), reglages.verifier(d.get("params", {})))
     return jsonify(ok=True)
@@ -144,16 +226,20 @@ def modifier_bot(ident):
 
 @app.delete("/api/bots/<ident>")
 def supprimer_bot(ident):
-    if any(t["bot"] == ident and t["etat"] in ("attente", "cours") for t in base.tests()):
+    bot_modifiable(ident)
+    tests = [t for t in base.tests() if t["bot"] == ident]
+    if any(t["etat"] in ("attente", "cours") for t in tests):
         return jsonify(erreur="Ce bot a des tests en cours : annulez-les d'abord."), 409
     base.supprimer_bot(ident)
+    for t in tests:
+        moteur.effacer_fichiers(t["id"])
     return jsonify(ok=True)
 
 
 @app.post("/api/bots/<ident>/tests")
 def lancer(ident):
     """Lance un ou plusieurs tests avec les réglages enregistrés du bot."""
-    params, d = bot_ou_404(ident)["params"], corps()
+    params, d = bot_modifiable(ident)["params"], corps()
     try:
         du, au = date.fromisoformat(d["du"]), date.fromisoformat(d["au"])
         depot, levier, modele = int(d["depot"]), int(d["levier"]), int(d["modele"])
@@ -213,7 +299,19 @@ def detail(ident):
     t = base.test(ident) or abort(404)
     dossier = moteur.RAPPORTS / t["id"]
     t["rapport"] = (dossier / f"web_{t['id']}.htm").exists()
+    t["graphiques"] = (dossier / "resultat.csv").exists() and any(x.get("stop") for x in t["liste"] or [])
+    t["stats"] = analyse.statistiques(t["liste"])
     return jsonify(t)
+
+
+@app.get("/api/tests/<ident>/trades/<int:rang>")
+def bougies_du_trade(ident, rang):
+    t = base.test(ident) or abort(404)
+    fichier = moteur.RAPPORTS / t["id"] / "resultat.csv"
+    if not fichier.exists() or not t["liste"] or rang >= len(t["liste"]):
+        abort(404)
+    x = t["liste"][rang]
+    return jsonify(bougies=analyse.bougies(fichier, x["ouvert"], x["ferme"]))
 
 
 @app.get("/rapports/<ident>/<path:fichier>")
@@ -227,19 +325,115 @@ def rapport(ident, fichier):
 
 @app.post("/api/tests/<ident>/annuler")
 def annuler(ident):
+    bot_modifiable((base.test(ident) or abort(404))["bot"])
     moteur.annuler(ident)
     return jsonify(ok=True)
 
 
 @app.delete("/api/tests/<ident>")
 def supprimer_test(ident):
-    base.supprimer_test(ident)
+    t = base.test(ident) or abort(404)
+    bot_modifiable(t["bot"])
+    if t["etat"] not in ("attente", "cours"):
+        base.supprimer_test(ident)
+        moteur.effacer_fichiers(ident)
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Setups décrits par les utilisateurs, à programmer ensuite dans le robot
+# ---------------------------------------------------------------------------
+
+def idee_modifiable(ident):
+    i = base.idee(ident) or abort(404)
+    if i["auteur"] != g.nom and not g.admin:
+        abort(403)
+    return i
+
+
+def lire_idee(d, etat):
+    recues = d.get("reponses") if isinstance(d.get("reponses"), dict) else {}
+    reponses = {q["k"]: str(recues.get(q["k"], "")).strip()[:4000] for q in reglages.DEFINITION["questions"]}
+    etats = ("brouillon", "envoye", "programme") if g.admin else ("brouillon", "envoye")
+    if d.get("etat") in etats:
+        etat = d["etat"]
+    if etat == "envoye":
+        manque = [q["l"] for q in reglages.DEFINITION["questions"] if q.get("requis") and not reponses[q["k"]]]
+        if manque:
+            raise reglages.ReglageInvalide("Il manque une réponse : " + ", ".join(f"« {m} »" for m in manque) + ".")
+    return nom_valide(d), reponses, etat
+
+
+@app.post("/api/idees")
+def creer_idee():
+    return jsonify(id=base.enregistrer_idee(None, g.nom, *lire_idee(corps(), "brouillon")))
+
+
+@app.put("/api/idees/<ident>")
+def modifier_idee(ident):
+    i = idee_modifiable(ident)
+    base.enregistrer_idee(ident, i["auteur"], *lire_idee(corps(), i["etat"]))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/idees/<ident>")
+def supprimer_idee(ident):
+    idee_modifiable(ident)
+    base.supprimer_idee(ident)
+    shutil.rmtree(IMAGES / ident, ignore_errors=True)
+    return jsonify(ok=True)
+
+
+@app.get("/api/idees/<ident>/images")
+def liste_images(ident):
+    base.idee(ident) or abort(404)
+    return jsonify(images=sorted(f.name for f in (IMAGES / ident).glob("*")))
+
+
+@app.post("/api/idees/<ident>/images")
+def ajouter_image(ident):
+    """Capture de graphique. Le type est vérifié sur le contenu, et le nom choisi par le serveur."""
+    idee_modifiable(ident)
+    request.max_content_length = 5_000_000
+    contenu = request.get_data()
+    signatures = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg"}
+    extension = next((e for s, e in signatures.items() if contenu.startswith(s)), None)
+    if not extension:
+        raise reglages.ReglageInvalide("Choisissez une image PNG ou JPEG.")
+    dossier = IMAGES / ident
+    dossier.mkdir(parents=True, exist_ok=True)
+    if len(list(dossier.glob("*"))) >= MAX_IMAGES:
+        raise reglages.ReglageInvalide(f"{MAX_IMAGES} images au plus par setup.")
+    (dossier / (secrets.token_hex(6) + extension)).write_bytes(contenu)
+    return jsonify(ok=True)
+
+
+@app.errorhandler(413)
+def trop_gros(e):
+    return jsonify(erreur="Fichier trop lourd : 5 Mo au plus."), 413
+
+
+@app.get("/images/<ident>/<nom>")
+def image(ident, nom):
+    base.idee(ident) or abort(404)
+    return send_from_directory(IMAGES / ident, nom)
+
+
+@app.delete("/api/idees/<ident>/images/<nom>")
+def supprimer_image(ident, nom):
+    idee_modifiable(ident)
+    if re.fullmatch(r"[0-9a-f]{12}\.(png|jpg)", nom):
+        (IMAGES / ident / nom).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
 def preparer():
     base.preparer()
     app.secret_key = cle_secrete()
+    # Les bots de la version 1 n'avaient pas d'auteur : ils reviennent au premier administrateur
+    admin = next((n for n, c in utilisateurs.lire().items() if c["admin"]), None)
+    if admin:
+        base.attribuer_bots_sans_auteur(admin)
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=200_000,
                       PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 

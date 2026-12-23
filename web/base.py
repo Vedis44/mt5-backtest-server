@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS tests (
     params TEXT NOT NULL, config TEXT NOT NULL, resume TEXT, liste TEXT, erreur TEXT,
     cree TEXT NOT NULL, fini TEXT);
 CREATE INDEX IF NOT EXISTS tests_bot ON tests(bot);
+CREATE TABLE IF NOT EXISTS idees (           -- setups décrits par les utilisateurs
+    id TEXT PRIMARY KEY, auteur TEXT NOT NULL, nom TEXT NOT NULL, reponses TEXT NOT NULL,
+    etat TEXT NOT NULL,         -- brouillon, envoye, programme
+    cree TEXT NOT NULL);
 """
 
 
@@ -41,6 +45,8 @@ def preparer():
     DONNEES.mkdir(exist_ok=True)
     with connexion() as con:
         con.executescript(SCHEMA)
+        if "auteur" not in [c["name"] for c in con.execute("PRAGMA table_info(bots)")]:
+            con.execute("ALTER TABLE bots ADD COLUMN auteur TEXT NOT NULL DEFAULT ''")   # bases de la version 1
 
 
 def identifiant():
@@ -53,7 +59,7 @@ def maintenant():
 
 def _lire(ligne):
     d = dict(ligne)
-    for k in ("params", "config", "resume", "liste"):
+    for k in ("params", "config", "resume", "liste", "reponses"):
         if d.get(k):
             d[k] = json.loads(d[k])
     return d
@@ -72,16 +78,22 @@ def bot(ident):
     return _lire(l) if l else None
 
 
-def creer_bot(nom, params):
+def creer_bot(nom, params, auteur):
     ident = identifiant()
     with connexion() as con:
-        con.execute("INSERT INTO bots VALUES (?, ?, ?, ?)", (ident, nom, json.dumps(params), maintenant()))
+        con.execute("INSERT INTO bots (id, nom, params, cree, auteur) VALUES (?, ?, ?, ?, ?)",
+                    (ident, nom, json.dumps(params), maintenant(), auteur))
     return ident
 
 
 def modifier_bot(ident, nom, params):
     with connexion() as con:
         con.execute("UPDATE bots SET nom = ?, params = ? WHERE id = ?", (nom, json.dumps(params), ident))
+
+
+def attribuer_bots_sans_auteur(nom):
+    with connexion() as con:
+        con.execute("UPDATE bots SET auteur = ? WHERE auteur = ''", (nom,))
 
 
 def supprimer_bot(ident):
@@ -144,3 +156,30 @@ def remettre_en_attente():
 def supprimer_test(ident):
     with connexion() as con:
         con.execute("DELETE FROM tests WHERE id = ? AND etat NOT IN ('attente', 'cours')", (ident,))
+
+
+# --- Setups décrits par les utilisateurs --------------------------------
+
+def idees():
+    with connexion() as con:
+        return [_lire(l) for l in con.execute("SELECT * FROM idees ORDER BY rowid DESC")]
+
+
+def idee(ident):
+    with connexion() as con:
+        l = con.execute("SELECT * FROM idees WHERE id = ?", (ident,)).fetchone()
+    return _lire(l) if l else None
+
+
+def enregistrer_idee(ident, auteur, nom, reponses, etat):
+    ident = ident or identifiant()
+    with connexion() as con:
+        con.execute("INSERT INTO idees VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                    "nom = excluded.nom, reponses = excluded.reponses, etat = excluded.etat",
+                    (ident, auteur, nom, json.dumps(reponses), etat, maintenant()))
+    return ident
+
+
+def supprimer_idee(ident):
+    with connexion() as con:
+        con.execute("DELETE FROM idees WHERE id = ?", (ident,))

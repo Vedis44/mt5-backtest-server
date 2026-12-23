@@ -62,16 +62,49 @@ Puis démarrez avec `.\scripts\Demarrer-Atelier.ps1 -Reseau`. La page est alors 
 
 La connexion est en HTTP, donc non chiffrée sur le réseau local. N'ouvrez jamais ce port sur la box. L'accès du collègue passera par WireGuard, qui chiffre tout.
 
+## Démarrage automatique
+
+Dans une console PowerShell **administrateur** :
+
+```powershell
+.\scripts\Activer-Demarrage-Auto.ps1 -Reseau
+```
+
+L'atelier démarre alors à chaque ouverture de votre session. Après un redémarrage de la VM, ouvrez votre session une fois. `-Retirer` annule ce réglage.
+
 ## Gérer les accès
+
+Dans l'atelier, page **Accès** (administrateurs seulement) : tapez un nom, puis envoyez le lien créé à la personne en message privé. Elle choisit elle-même son mot de passe. Le lien dure 48 heures et ne sert qu'une fois. Créez-le depuis l'adresse réseau de la VM, pas depuis `127.0.0.1`.
+
+| Rôle | Droits |
+| --- | --- |
+| Utilisateur | Voit tous les bots. Crée, modifie, teste et supprime les siens. Décrit des setups |
+| Administrateur | Modifie tout et gère les accès |
+
+Si vous perdez votre propre mot de passe, recréez votre accès sur la VM :
 
 ```powershell
 Set-Location C:\mt5-backtest-server\web
-.\.venv\Scripts\python.exe utilisateurs.py ajouter prenom
-.\.venv\Scripts\python.exe utilisateurs.py supprimer prenom
-.\.venv\Scripts\python.exe utilisateurs.py liste
+.\.venv\Scripts\python.exe utilisateurs.py ajouter votre-nom
 ```
 
-Tous les accès ont les mêmes droits et voient les mêmes bots.
+## Mettre à jour l'atelier
+
+1. Arrêtez-le avec Ctrl+C dans sa fenêtre, et fermez MetaTrader.
+2. Lancez, une ligne à la fois :
+
+   ```powershell
+   git pull
+   .\scripts\Compiler-Robots.ps1
+   .\scripts\Installer-Atelier.ps1
+   .\scripts\Demarrer-Atelier.ps1
+   ```
+
+Vos bots, vos tests et les accès sont conservés.
+
+## Setups décrits par les utilisateurs
+
+La page **Setups** recueille les règles exactes d'une stratégie, avec des captures de graphiques. Une fois le setup envoyé, l'administrateur copie le texte, le fait programmer dans `BotModulaire.mq5`, puis passe son état à « Programmé ».
 
 ## Dépannage
 
@@ -95,7 +128,8 @@ Tous les accès ont les mêmes droits et voient les mêmes bots.
 | `web/serveur.py` | Pages et accès |
 | `web/utilisateurs.py` | Gestion des mots de passe |
 | `web/static/` | Affichage (HTML, CSS, JavaScript, police Geist sous licence OFL) |
-| `web/donnees/` | Bots, tests et accès. Exclu de Git |
+| `web/donnees/` | Bots, tests, setups décrits, images et accès. Exclu de Git |
+| `reports/web/` | Rapport MetaTrader et bougies de chaque test. Exclu de Git |
 
 ### Ajouter un réglage
 

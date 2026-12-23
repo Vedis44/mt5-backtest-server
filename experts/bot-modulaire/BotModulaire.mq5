@@ -16,10 +16,12 @@
 //| Une seule position à la fois. Backtest uniquement.                |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Robot modulaire de backtest, réglé par la page web"
 
 #include <Trade\Trade.mqh>
+
+#define MAX_BOUGIES 60000   // bougies enregistrées au plus par test, pour les graphiques
 
 enum ENUM_SETUP
 {
@@ -670,11 +672,41 @@ void OnTick()
 
 //+------------------------------------------------------------------+
 //| Fin du test : écrit les résultats pour la page web                 |
-//| Une ligne « S;nom;valeur » par chiffre, « D;... » par transaction  |
+//| Une ligne « S;nom;valeur » par chiffre, « D;... » par transaction, |
+//| « B;... » par bougie à afficher autour des trades.                 |
 //+------------------------------------------------------------------+
 void EcrireChiffre(const int f, const string nom, const double valeur)
 {
    FileWriteString(f, "S;" + nom + ";" + DoubleToString(valeur, 4) + "\n");
+}
+
+// Pourquoi la position a été fermée
+string RaisonSortie(const ulong transaction)
+{
+   switch((int)HistoryDealGetInteger(transaction, DEAL_REASON))
+   {
+      case DEAL_REASON_SL:     return "stop";
+      case DEAL_REASON_TP:     return "objectif";
+      case DEAL_REASON_EXPERT: return "bot";      // durée, tendance inversée, vendredi soir
+   }
+   return "fin";                                  // position encore ouverte à la fin du test
+}
+
+// Écrit les bougies marquées dans garde[], avec les deux moyennes
+void EcrireBougies(const int f, const bool &garde[], const int nombre)
+{
+   int chiffres = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS), ecrites = 0;
+   for(int i = nombre - 1; i >= 0 && ecrites < MAX_BOUGIES; i--)
+   {
+      double rapide, lente;
+      if(!garde[i] || !Lire(g_hRapide, i, rapide) || !Lire(g_hLente, i, lente))
+         continue;
+      FileWriteString(f, "B;" + IntegerToString((long)iTime(_Symbol, _Period, i)) + ";"
+         + DoubleToString(Ouvre(i), chiffres) + ";" + DoubleToString(Haut(i), chiffres) + ";"
+         + DoubleToString(Bas(i), chiffres) + ";" + DoubleToString(Cloture(i), chiffres) + ";"
+         + DoubleToString(rapide, chiffres) + ";" + DoubleToString(lente, chiffres) + "\n");
+      ecrites++;
+   }
 }
 
 double OnTester()
@@ -703,6 +735,12 @@ double OnTester()
    EcrireChiffre(f, "arret_definitif",   g_arretDefinitif ? 1 : 0);
    EcrireChiffre(f, "erreurs",           g_nErreurs);
 
+   // Bougies à garder : celles qui entourent chaque trade
+   int  nombre = Bars(_Symbol, _Period), debutTrade = 0;
+   bool garde[];
+   ArrayResize(garde, nombre);
+   ArrayInitialize(garde, false);
+
    HistorySelect(0, TimeCurrent());
    int n = HistoryDealsTotal();
    for(int i = 0; i < n; i++)
@@ -711,6 +749,13 @@ double OnTester()
       long  type = HistoryDealGetInteger(d, DEAL_TYPE);
       if(type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL)
          continue;                                // dépôt initial
+      bool entree  = HistoryDealGetInteger(d, DEAL_ENTRY) == DEAL_ENTRY_IN;
+      int  bougie  = iBarShift(_Symbol, _Period, (datetime)HistoryDealGetInteger(d, DEAL_TIME));
+      if(entree)
+         debutTrade = bougie;                     // une seule position à la fois : la sortie suit
+      else
+         for(int b = MathMax(bougie - 20, 0); b <= debutTrade + 40 && b < nombre; b++)
+            garde[b] = true;
       FileWriteString(f, "D;" + IntegerToString(HistoryDealGetInteger(d, DEAL_TIME)) + ";"
          + IntegerToString(HistoryDealGetInteger(d, DEAL_POSITION_ID)) + ";"
          + IntegerToString(HistoryDealGetInteger(d, DEAL_ENTRY)) + ";"
@@ -719,8 +764,12 @@ double OnTester()
          + DoubleToString(HistoryDealGetDouble(d, DEAL_PRICE), 6) + ";"
          + DoubleToString(HistoryDealGetDouble(d, DEAL_PROFIT), 2) + ";"
          + DoubleToString(HistoryDealGetDouble(d, DEAL_COMMISSION), 2) + ";"
-         + DoubleToString(HistoryDealGetDouble(d, DEAL_SWAP), 2) + "\n");
+         + DoubleToString(HistoryDealGetDouble(d, DEAL_SWAP), 2) + ";"
+         + DoubleToString(HistoryDealGetDouble(d, DEAL_SL), 6) + ";"
+         + DoubleToString(HistoryDealGetDouble(d, DEAL_TP), 6) + ";"
+         + (entree ? "" : RaisonSortie(d)) + "\n");
    }
+   EcrireBougies(f, garde, nombre);
    FileWriteString(f, "FIN\n");                   // prouve que le fichier est complet
    FileClose(f);
    return TesterStatistics(STAT_PROFIT);

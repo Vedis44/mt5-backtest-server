@@ -1,5 +1,22 @@
 {
 "criteres": {"trades": 100, "facteur": 1.3, "baisse": 15, "facteurVerif": 1.1},
+"regles": {
+  "repli": "Achat : la moyenne rapide est au-dessus de la lente et monte, le prix clôture au-dessus des deux. Un ordre attend sur la moyenne rapide. Stop sous le plus bas récent.",
+  "fvg": "Achat : le plus bas de la 3e bougie est au-dessus du plus haut de la 1re. Un ordre attend au bord de ce vide, au premier retour seulement. Stop de l'autre côté du vide.",
+  "zones": "Achat : la zone est la dernière bougie avant une forte bougie haussière. Un ordre attend en haut de la zone, au premier retour seulement. Stop sous la zone.",
+  "rsi": "Achat : le RSI repasse au-dessus du seuil bas. Entrée immédiate à la clôture de la bougie. Stop sous le plus bas récent.",
+  "niveaux": "Rebond, à l'achat : le prix touche un ancien creux et clôture en hausse au-dessus. Cassure : première clôture au-dessus d'un ancien sommet. Entrée immédiate. Stop sous le plus bas récent."
+},
+"questions": [
+  {"k": "idee", "l": "L'idée en une ou deux phrases", "h": "Pourquoi ce setup devrait gagner.", "requis": 1},
+  {"k": "marche", "l": "Marchés et durée des bougies", "h": "Par exemple : XAUUSD, 15 minutes.", "requis": 1},
+  {"k": "contexte", "l": "Ce qui doit être vrai avant de chercher une entrée", "h": "Tendance, heure, zone, indicateur et sa période."},
+  {"k": "entree", "l": "Le signal d'entrée exact", "h": "Assez précis pour que deux personnes entrent sur la même bougie. Ordre immédiat ou en attente à un prix ?", "requis": 1},
+  {"k": "stop", "l": "Où placer le stop", "h": "", "requis": 1},
+  {"k": "sortie", "l": "Quand sortir", "h": "Objectif, vente en plusieurs fois, stop déplacé.", "requis": 1},
+  {"k": "eviter", "l": "Quand ne pas entrer", "h": "Annonces, jours, écart trop grand, signal trop ancien."},
+  {"k": "exemples", "l": "Exemples de dates où il a bien marché, et mal marché", "h": "Ils serviront à vérifier que le bot fait la même chose que vous."}
+],
 "modeles": [
   {"id": "repli", "n": "Tendance et repli", "d": "Le marché avance, le prix revient sur sa moyenne rapide, le bot entre dans le sens de la tendance.", "r": {}},
   {"id": "fvg", "n": "FVG", "d": "Un mouvement rapide laisse un vide dans les prix. Le bot entre quand le prix revient dedans.", "r": {"setup": "fvg"}},

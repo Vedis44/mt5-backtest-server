@@ -23,13 +23,18 @@ def lire(texte, identifiant):
             chiffres[c[1]] = float(c[2])
         elif c[0] == "D":
             # date ; position ; 0 entrée, 1 sortie ; 0 achat, 1 vente ; lots ; prix ; profit ; commission ; swap
+            # puis, depuis la version 1.10 du robot : stop ; objectif ; raison de la sortie
             p = positions.setdefault(c[2], {"gain": 0.0, "lots": 0.0})
             p["gain"] += float(c[7]) + float(c[8]) + float(c[9])
             if c[3] == "0":
                 p.update(ouvert=int(c[1]), sens="achat" if c[4] == "0" else "vente", entree=float(c[6]))
                 p["lots"] += float(c[5])
+                if len(c) > 12:
+                    p.update(stop=float(c[10]), objectif=float(c[11]))
             else:
                 p.update(ferme=int(c[1]), sortie=float(c[6]))
+                if len(c) > 12:
+                    p["raison"] = c[12]
 
     trades = sorted((p for p in positions.values() if "ferme" in p and "ouvert" in p), key=lambda p: p["ferme"])
     for p in trades:
@@ -69,3 +74,53 @@ def resumer(chiffres, trades):
                       ("signaux", "lot_trop_petit", "stop_trop_large", "arret_definitif", "erreurs")},
         "liste": trades,
     }
+
+
+def statistiques(trades):
+    """Chiffres détaillés, calculés à l'affichage à partir de la liste des trades."""
+    if not trades:
+        return None
+    lu = lambda d: datetime.strptime(d, "%Y-%m-%d %H:%M")
+    gains = [t["gain"] for t in trades if t["gain"] > 0]
+    pertes = [t["gain"] for t in trades if t["gain"] < 0]
+    heures = [(lu(t["ferme"]) - lu(t["ouvert"])).total_seconds() / 3600 for t in trades]
+
+    def groupes(cle):
+        g = {}
+        for t in trades:
+            x = g.setdefault(cle(t), {"n": 0, "gagnants": 0, "net": 0.0})
+            x["n"] += 1
+            x["gagnants"] += t["gain"] > 0
+            x["net"] = round(x["net"] + t["gain"], 2)
+        return g
+
+    return {
+        "gain_moyen": round(sum(gains) / len(gains), 2) if gains else 0,
+        "perte_moyenne": round(sum(pertes) / len(pertes), 2) if pertes else 0,
+        "par_trade": round(sum(t["gain"] for t in trades) / len(trades), 2),
+        "meilleur": max(t["gain"] for t in trades),
+        "pire": min(t["gain"] for t in trades),
+        "duree": round(sum(heures) / len(heures), 1),
+        "sens": groupes(lambda t: t["sens"]),
+        "raisons": groupes(lambda t: t["raison"]) if all(t.get("raison") for t in trades) else {},
+        "jours": groupes(lambda t: lu(t["ouvert"]).weekday()),
+        "heures": groupes(lambda t: lu(t["ouvert"]).hour),
+    }
+
+
+def bougies(fichier, debut, fin, avant=40, apres=20):
+    """Bougies enregistrées autour d'un trade : [[date, ouverture, haut, bas, clôture, moyenne rapide, moyenne lente]]."""
+    texte_vers = lambda d: int(datetime.strptime(d, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp())
+    d, f = texte_vers(debut), texte_vers(fin)
+    toutes = []
+    with open(fichier, encoding="ascii", errors="replace") as lignes:
+        for ligne in lignes:
+            if ligne.startswith("B;"):
+                c = ligne.rstrip().split(";")
+                toutes.append([int(c[1])] + [float(x) for x in c[2:8]])
+    # Première et dernière bougies du trade, puis un peu de contexte de chaque côté
+    i = max((k for k, b in enumerate(toutes) if b[0] <= d), default=None)
+    j = max((k for k, b in enumerate(toutes) if b[0] <= f + 59), default=None)
+    if i is None or j is None or (toutes[i][0] < d - 4 * 86400):
+        return []
+    return toutes[max(0, i - avant):j + apres + 1]
