@@ -14,7 +14,7 @@ const jours = j => j < 2 ? duree(j * 24) : `${nb(j, 0)} jours`;
 const fois = (x, signes = true) => `${signes ? signe(x, 1) : nb(x, 1)} fois le risque`;
 const couleur = x => x > 0 ? "plus" : x < 0 ? "moins" : "";
 const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-export const SORTIES = {stop: "Stop", objectif: "Objectif", bot: "Fermé par le bot", fin: "Fin du test"};
+export const SORTIES = {stop: "Stop", objectif: "Objectif", bot: "Fermé par le bot", marge: "Fermé par le courtier, faute de marge", fin: "Fin du test"};
 
 /* ---------------- Calculs ---------------- */
 
@@ -157,7 +157,7 @@ function pageParcours(t) {
   const l = parcours(t), s = t.stats, duo = [true, false].map(g => { const d = t.liste.filter(x => x.gain > 0 === g).map(heures); return d.length ? duree(moyenne(d)) : null; });
   return (l ? bloc("Jusqu'où le prix est-il allé pendant chaque trade ?", `Chaque trait est un trade. Il va de son pire à son meilleur moment, et le point montre où il s'est fermé. L'échelle compte en [[multiple|fois le risque]] : 0 est l'entrée, −1 le stop de départ, ${signe(t.params.ratio)} l'objectif.${kraken() ? " Le point tient compte des frais : c'est pourquoi un trade gagnant finit sous l'objectif." : ""}`, graphe("parcours")
       + `<ul class="pistes">${pistes(t, l).map(([p, b]) => `<li>${icone("chercher")}<div><p>${riche(p)}</p>${b}</div></li>`).join("")}</ul>`) : sansEtude(t))
-    + `<div class="deux">${Object.keys(s.raisons).length ? bloc("Comment finissent les trades ?", phraseSorties(s.raisons, t.resume.trades), barres(["objectif", "stop", "bot", "fin"].filter(x => s.raisons[x]).map(x => [SORTIES[x], s.raisons[x]]))) : ""}
+    + `<div class="deux">${Object.keys(s.raisons).length ? bloc("Comment finissent les trades ?", phraseSorties(s.raisons, t.resume.trades), barres(["objectif", "stop", "bot", "marge", "fin"].filter(x => s.raisons[x]).map(x => [SORTIES[x], s.raisons[x]]))) : ""}
       ${bloc("Selon leur durée", duo[0] && duo[1] ? `Un trade gagnant dure en moyenne ${duo[0]}, un perdant ${duo[1]}.` : `Un trade dure en moyenne ${duree(s.duree)}.`, graphe("durees"))}</div>`;
 }
 function reponseParcours(t) {

@@ -1,7 +1,7 @@
 /* Pages générales : accueil, modèles, stratégies, guide, accès et connexion. */
 
 import {$, $$, api, bandeau, esc, icone, jour, memoire, nb, pluriel, riche, signe, txt, typo} from "./outils.js";
-import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, facteurTexte, kraken, libelle, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
+import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, enService, facteurTexte, kraken, libelle, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
 import {ETAPES, EXEMPLE, STRATEGIES, aide, etapesDe, selon} from "./textes.js";
 import {GUIDE, LEXIQUE, SEULEMENT} from "./guide.js";
 import {hauteurPlan, plan} from "./plan.js";
@@ -27,13 +27,13 @@ export function pageAccueil() {
 }
 
 function ligneBot(b) {
-  const p = b.params, t = dernierTest(b), n = testsDe(b.id).filter(enCours).length, r = t?.resume, a = aMoi(b);
+  const p = b.params, t = dernierTest(b), n = testsDe(b.id).filter(enCours).length, r = t?.resume, a = aMoi(b), s = enService(b.id);
   const chiffres = n ? `<div class="attente"><span class="tourne"></span><a href="#/bot/${b.id}/tests">${pluriel(n, "test")} en cours</a></div>`
     : r?.trades ? `<a class="resultat" href="#/test/${t.id}">${mini(r)}<b class="${r.net > 0 ? "plus" : "moins"}">${signe(r.net_pct, 1)} %</b></a>
       <dl><div><dt>Trades</dt><dd>${r.trades}</dd></div><div><dt>Facteur</dt><dd>${facteurTexte(r)}</dd></div><div><dt>Baisse</dt><dd>${nb(r.baisse, 1)} %</dd></div><div><dt>Repères</dt><dd>${pastilles(t)}</dd></div></dl>`
     : r ? `<div class="attente"><a href="#/test/${t.id}">Aucun trade au dernier test</a></div>` : `<div class="attente doux">Pas encore testé</div>`;
   return `<article class="bot" data-texte="${esc(`${b.nom} ${resumeBot(p)}`.toLowerCase())}"><a class="dessin" href="#/bot/${b.id}" tabindex="-1" aria-hidden="true">${plan(p, {largeur: 150, hauteur: 84, detail: "mini", sens: p.sens === "ventes" ? -1 : 1})}</a>
-    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a></h3><p class="petit doux">${txt(libelle("setup", p.setup))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}${kraken() ? "" : `, ${sensTexte(p)}`}</p></div>
+    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a>${s ? `<a class="badge" href="#/direct/${s.id}">En service</a>` : ""}</h3><p class="petit doux">${txt(libelle("setup", p.setup))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}${kraken() ? "" : `, ${sensTexte(p)}`}</p></div>
     <div class="chiffres">${chiffres}</div>
     <div class="rang actions">${a ? `<button class="b" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>` : ""}<button class="b carre lien" data-a="copier" data-id="${b.id}" title="Dupliquer" aria-label="Dupliquer ${esc(b.nom)}">${icone("copier")}</button>${a ? `<button class="b carre lien" data-a="supprimer" data-id="${b.id}" title="Supprimer" aria-label="Supprimer ${esc(b.nom)}">${icone("effacer")}</button>` : ""}</div></article>`;
 }
@@ -135,12 +135,15 @@ export async function images(id) {
 const lexiqueUtile = () => Object.entries(LEXIQUE).filter(([k]) => !SEULEMENT[kraken() ? "mt5" : "kraken"].includes(k)).sort((a, b) => a[1][0].localeCompare(b[1][0], "fr"));
 const PARCOURS = [["Choisissez une stratégie", "La règle qui dit quand entrer."], ["Réglez le bot", "Sortie, risque, protections, horaires."], ["Testez-le sur le passé", "Des années de prix rejouées en quelques instants."], ["Vérifiez et comparez", "Une période jamais vue, puis d'autres valeurs."]];
 
+/* Une page ou un bloc du guide peut ne concerner qu'une version : pour: "mt5" ou "kraken" */
+const pourIci = x => !x.pour || x.pour === A.atelier.id;
+
 export function pageGuide(id) {
-  const lexique = id === "lexique", g = GUIDE[id] || GUIDE.demarrer, cle = lexique ? id : GUIDE[id] ? id : "demarrer", cles = [...Object.keys(GUIDE), "lexique"], suivante = cles[cles.indexOf(cle) + 1];
+  const cles = [...Object.keys(GUIDE).filter(k => pourIci(GUIDE[k])), "lexique"], cle = cles.includes(id) ? id : "demarrer", lexique = cle === "lexique", g = GUIDE[cle], suivante = cles[cles.indexOf(cle) + 1];
   const nom = k => k === "lexique" ? "Lexique" : GUIDE[k].n;
   return `${bandeau("guide", "Guide", "Tout ce qu'il faut savoir pour créer un bot, le tester et juger son résultat.")}
     <div class="guide${lexique ? " large" : ""}"><nav class="sommaire" aria-label="Pages du guide"><ul>${cles.map(k => `<li><a href="#/guide/${k}" ${k === cle ? 'aria-current="page"' : ""}>${nom(k)}</a></li>`).join("")}</ul></nav>
-    <article>${lexique ? pageLexique() : `<h2 class="titre-guide">${txt(g.titre)}</h2>${g.blocs.map(bloc).join("")}`}${suivante ? `<a class="b suivante" href="#/guide/${suivante}">${nom(suivante)}${icone("suite")}</a>` : ""}</article></div>`;
+    <article>${lexique ? pageLexique() : `<h2 class="titre-guide">${txt(g.titre)}</h2>${g.blocs.filter(pourIci).map(bloc).join("")}`}${suivante ? `<a class="b suivante" href="#/guide/${suivante}">${nom(suivante)}${icone("suite")}</a>` : ""}</article></div>`;
 }
 const schemaCommente = () => { const p = completer({setup: "repli"}); return `${plan(p, {largeur: 620, hauteur: 360, capital: capitalExemple()})}<ol class="numeros petits">${etapesDe(p).map(x => `<li>${riche(x)}</li>`).join("")}</ol>`; };
 const paragraphes = p => [].concat(selon(p) || []).map(x => `<p>${riche(x)}</p>`).join("");

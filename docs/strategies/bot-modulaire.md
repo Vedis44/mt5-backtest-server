@@ -1,6 +1,8 @@
 # Robot modulaire : règles des stratégies et choix par défaut
 
-Le robot `experts/bot-modulaire/BotModulaire.mq5` contient cinq stratégies, plus une stratégie à composer soi-même. La page web choisit laquelle utiliser et avec quels réglages.
+Le robot modulaire contient cinq stratégies, plus une stratégie à composer soi-même. La page web choisit laquelle utiliser et avec quels réglages.
+
+Toutes ses règles sont dans `experts/bot-modulaire/Bot.mqh`. Deux robots s'en servent : `BotModulaire` pour les tests, `CairnDirect` pour les comptes suivis en direct. Un bot décide donc de la même façon dans les deux cas.
 
 > **Ces règles et ces valeurs sont des choix par défaut proposés par Claude le 23/12/2026, pas ceux du collègue.** Seule la stratégie « Tendance et repli » reprend son fichier `kraken_bot.py`. Elles servent à faire fonctionner la solution et à comparer des bots. Elles ne sont pas une recommandation de placer de l'argent.
 
@@ -69,8 +71,22 @@ Le levier se choisit dans la fenêtre de test, de 1:1 à 1:100. Il réduit l'arg
 - Hors des heures d'entrée, le bot attend. La dernière bougie fermée est étudiée dès la première heure permise.
 - Le stop n'est jamais plus proche que le minimum. S'il dépasse le maximum, le trade n'est pas pris.
 - La taille de la position est calculée pour perdre le pourcentage choisi si le stop est touché, frais non compris.
-- Le robot refuse de fonctionner hors du testeur de stratégie.
-- Si la page le demande (`InpRejeu`), il note chaque bougie et chaque décision dans un journal, pour revoir le test au ralenti. Ce journal ne change aucune décision.
+- Le robot des tests refuse de fonctionner hors du testeur de stratégie. Celui du direct refuse tout compte réel.
+- Si la page le demande (`InpRejeu`), il note chaque bougie et chaque décision dans un journal, pour revoir le test au ralenti. Ce journal ne change aucune décision. En direct, il est toujours écrit.
+
+## Ce qui change en direct
+
+Les signaux, les stops et les tailles se calculent comme en test. Seul ce qui dépend d'un vrai courtier s'ajoute.
+
+| Situation | Ce que fait le bot |
+| --- | --- |
+| Il est mis en service au milieu d'une bougie | Il attend la prochaine fermeture. Entrer en retard l'écarterait de son test |
+| MetaTrader s'arrête, puis revient | Il retrouve son trade, ses compteurs du jour et ses pauses. Les bougies fermées entre-temps sont notées, pas étudiées |
+| Le courtier refuse un ordre pour une raison passagère : prix qui a changé, connexion coupée | Il essaie trois fois au plus pour cette bougie, à cinq secondes d'écart au moins |
+| Un ordre attend le prix | Il l'annule après la durée réglée. S'il est arrêté à ce moment-là, le courtier l'annule dix minutes plus tard, quand il propose cette option |
+| Plusieurs bots agissent sur le même compte | Chacun signe ses ordres et ne touche qu'aux siens. Le risque et les limites de perte se calculent sur le compte entier |
+| Le compte réunit les trades d'un même symbole (compte sans couverture) | La page n'accepte qu'un bot à la fois sur ce symbole |
+| Un trade est fermé à la main dans MetaTrader | Le bot le note et repart au signal suivant |
 
 ## Choix par défaut pour les tests
 
@@ -97,7 +113,8 @@ Essayer beaucoup de valeurs finit toujours par en trouver une qui gagne sur le p
 
 - **Annonces économiques** : pas de pause possible en test, car MetaTrader ne donne pas le calendrier économique au testeur.
 - **Précision « Rapide »** : MetaTrader reconstitue les prix à partir de bougies d'une minute. Refaites les tests intéressants avec « Prix réels ».
-- **Compte démo** : les prix, l'écart et la commission sont ceux de MetaQuotes-Demo, pas ceux d'un futur courtier.
+- **Courtier** : dans un test, les prix, l'écart et la commission sont ceux de MetaQuotes-Demo, pas ceux d'un futur courtier. L'essai sur un compte démo de ce courtier montre la différence.
+- **Heures** : les horaires d'un bot suivent l'heure du serveur du courtier. Elle peut changer d'un courtier à l'autre.
 
 ## Questions qui restent pour le collègue
 

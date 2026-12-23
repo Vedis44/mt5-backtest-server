@@ -26,6 +26,19 @@ CREATE TABLE IF NOT EXISTS idees (           -- stratégies décrites par les ut
     id TEXT PRIMARY KEY, auteur TEXT NOT NULL, nom TEXT NOT NULL, reponses TEXT NOT NULL,
     etat TEXT NOT NULL,         -- brouillon, envoye, programme
     cree TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS comptes (         -- comptes en direct, un MetaTrader chacun : voir direct.py
+    nom TEXT PRIMARY KEY,                    -- demo ou reel
+    voulu INTEGER NOT NULL DEFAULT 0,        -- 1 = son MetaTrader doit rester ouvert
+    graphique TEXT NOT NULL DEFAULT 'EURUSD',     -- symbole du graphique où tourne le robot
+    numero INTEGER, serveur TEXT, devise TEXT, par TEXT, le TEXT);     -- compte relié, par qui et quand
+CREATE TABLE IF NOT EXISTS services (        -- bots mis en service sur un compte
+    n INTEGER PRIMARY KEY AUTOINCREMENT,     -- jamais réutilisé : il signe les ordres du bot
+    id TEXT NOT NULL UNIQUE, compte TEXT NOT NULL, numero INTEGER NOT NULL, devise TEXT NOT NULL,
+    bot TEXT NOT NULL, nom TEXT NOT NULL, auteur TEXT NOT NULL,
+    params TEXT NOT NULL,       -- copie : modifier le bot ensuite ne change rien ici
+    symbole TEXT NOT NULL,
+    consigne TEXT NOT NULL,     -- marche, pause, fin, fermer
+    cree TEXT NOT NULL, fini TEXT);
 """
 
 
@@ -102,7 +115,7 @@ def attribuer_bots_sans_auteur(nom):
 def completer_reglages(defauts):
     """Un réglage ajouté par une mise à jour prend sa valeur de départ dans les bots et les tests déjà enregistrés."""
     with connexion() as con:
-        for table in ("bots", "tests"):
+        for table in ("bots", "tests", "services"):
             for l in con.execute(f"SELECT id, params FROM {table}").fetchall():
                 params = json.loads(l["params"])
                 if defauts.keys() - params.keys():
@@ -196,3 +209,53 @@ def enregistrer_idee(ident, auteur, nom, reponses, etat):
 def supprimer_idee(ident):
     with connexion() as con:
         con.execute("DELETE FROM idees WHERE id = ?", (ident,))
+
+
+# --- Comptes en direct et bots en service : voir direct.py --------------------
+
+def compte(nom):
+    with connexion() as con:
+        con.execute("INSERT OR IGNORE INTO comptes (nom) VALUES (?)", (nom,))
+        return dict(con.execute("SELECT * FROM comptes WHERE nom = ?", (nom,)).fetchone())
+
+
+def modifier_compte(nom, **valeurs):
+    """Les noms de colonnes viennent de direct.py, jamais de la page."""
+    with connexion() as con:
+        con.execute(f"UPDATE comptes SET {', '.join(f'{k} = ?' for k in valeurs)} WHERE nom = ?", (*valeurs.values(), nom))
+
+
+def services(compte=None, en_cours=False):
+    """Bots mis en service, le plus récent d'abord."""
+    with connexion() as con:
+        return [s for s in map(_lire, con.execute("SELECT * FROM services ORDER BY n DESC"))
+                if compte in (None, s["compte"]) and not (en_cours and s["fini"])]
+
+
+def service(ident):
+    with connexion() as con:
+        l = con.execute("SELECT * FROM services WHERE id = ?", (ident,)).fetchone()
+    return _lire(l) if l else None
+
+
+def creer_service(compte, numero, devise, bot, symbole, auteur):
+    ident = identifiant()
+    with connexion() as con:
+        con.execute("INSERT INTO services (id, compte, numero, devise, bot, nom, auteur, params, symbole, consigne, cree) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (ident, compte, numero, devise, bot["id"], bot["nom"], auteur, json.dumps(bot["params"]), symbole, "marche", maintenant()))
+    return ident
+
+
+def changer_consigne(ident, consigne):
+    with connexion() as con:
+        con.execute("UPDATE services SET consigne = ? WHERE id = ? AND fini IS NULL", (consigne, ident))
+
+
+def finir_service(ident):
+    with connexion() as con:
+        con.execute("UPDATE services SET fini = ? WHERE id = ? AND fini IS NULL", (maintenant(), ident))
+
+
+def supprimer_service(ident):
+    with connexion() as con:
+        con.execute("DELETE FROM services WHERE id = ? AND fini IS NOT NULL", (ident,))

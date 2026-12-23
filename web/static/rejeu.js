@@ -4,27 +4,20 @@
    12,5 « au milieu de la 13e ». Chaque événement du journal porte le même repère, e.t (calculé par web/rejeu.py).
    Rien n'est recalculé ici : la page montre ce que le robot a noté pendant le test. */
 
-import {$, $$, api, curseur, dire, esc, euros, icone, memoire, nb, pluriel, remplir, signe, txt, typo} from "./outils.js";
-import {achats, aMoi, completer, kraken, libelle, ventes} from "./donnees.js";
+import {$, $$, api, curseur, dire, esc, euros, icone, memoire, nb, pluriel, remplir, typo} from "./outils.js";
+import {aMoi, completer, kraken, libelle} from "./donnees.js";
 import {bulle, cacher} from "./graphiques.js";
 import {creerScene, LARGEURS} from "./scene.js";
-import {decisions, pause, raconter, surveillance, verifications} from "./recit.js";
+import {court, creerCommentaire, dontGagnants, long, marquant, PEU, signaux, suivreLeBot, volets} from "./commentaire.js";
 
 const VITESSES = [.1, .2, .5, 1, 2, 5, 10, 20, 50];     // bougies par seconde
 const ELAN = 6;            // « Passer vite les attentes » ralentit ce nombre de bougies avant l'événement suivant
-const PEU = 1e-6;          // deux moments plus proches que cela sont le même
 const DEPART = {vitesse: 4, zoom: 3, vite: true, dedans: true, arret: false};
 
 let lecteur = null;        // le rejeu affiché, pour les touches du clavier
 const reprises = new Map();          // où vous en étiez dans chaque test
 
 const poser = (e, html) => { if (e._html !== html) { e._html = html; e.innerHTML = typo(html); } };
-const enUTC = (d, o) => new Date(d * 1000).toLocaleDateString("fr-FR", {...o, timeZone: "UTC"});
-const heureDe = d => new Date(d * 1000).toISOString().slice(11, 16).replace(":", " h ");
-const court = d => `${enUTC(d, {day: "numeric", month: "short", year: "2-digit"})}, ${heureDe(d)}`;
-/* Les stops qui suivent le prix bougent à chaque bougie : trop nombreux pour s'y arrêter */
-const dontGagnants = s => !s.gagnants ? "aucun gagnant" : `dont ${s.gagnants} ${s.gagnants > 1 ? "gagnants" : "gagnant"}`;
-const marquant = e => !(e.q === "stop" && e.raison === "suiveur");
 
 /* ---------------- La page, vide : monterRejeu la remplit ---------------- */
 
@@ -50,30 +43,6 @@ export function pageRejeu(t, b, rang) {
   <section class="decisions" data-z="decisions"></section>`;
 }
 
-/* ---------------- Lecture du journal ---------------- */
-
-/* État du bot après chaque événement. etats[n] : après les n premiers événements.
-   plan : l'ordre en attente ou le trade ouvert, avec ses niveaux, tel que le dessine scene.js. */
-function suivreLeBot(evenements) {
-  const etats = [{plan: null, trades: 0, gagnants: 0, gain: 0}], trades = [];
-  let signal = null;
-  for (const e of evenements) {
-    const s = {...etats[etats.length - 1]}, q = s.plan;
-    if (e.q === "signal") signal = e;
-    else if (e.q === "ordre") s.plan = {ouvert: false, depuis: e.t, sens: e.sens, entree: e.entree, depart: e.stop, stop: e.stop, objectif: e.objectif, stops: [[e.t, e.stop]], partiels: [], lots: e.lots, risque: e.risque, le: e.d, attend: e.attend};
-    else if (e.q === "annule" || e.q === "refus") s.plan = null;
-    else if (e.q === "entree") { const stop = e.stop || q?.stop, objectif = e.objectif || q?.objectif; s.plan = {ouvert: true, depuis: e.t, sens: e.sens, entree: e.prix, depart: stop, stop, objectif, stops: [[e.t, stop]], partiels: [], lots: e.lots, tout: e.lots, acquis: 0, risque: q?.risque || 0, le: e.d}; }
-    else if (e.q === "stop" && q) s.plan = {...q, stop: e.niveau, stops: [...q.stops, [e.t, e.niveau]]};
-    else if (e.q === "partiel" && q) s.plan = {...q, acquis: q.acquis + e.gain, lots: q.lots - e.lots, partiels: [...q.partiels, [e.t, e.prix]]};
-    else if (e.q === "sortie" && q) {
-      trades.push({signal, entree: {t: q.depuis, prix: q.entree, sens: q.sens, stop: q.depart, objectif: q.objectif}, sortie: e, texte: euros(e.gain)});
-      Object.assign(s, {plan: null, trades: s.trades + 1, gagnants: s.gagnants + (e.gain > 0), gain: s.gain + e.gain});
-    }
-    etats.push(s);
-  }
-  return {etats, trades};
-}
-
 /* ---------------- Mise en route ---------------- */
 
 export async function monterRejeu(page, t) {
@@ -81,8 +50,7 @@ export async function monterRejeu(page, t) {
   if (!jeu.isConnected) return;
   const z = Object.fromEntries($$("[data-z]", page).map(e => [e.dataset.z, e]));
   const c = Object.fromEntries(ix.colonnes.map((k, i) => [k, i])), p = completer(t.params), ev = ix.evenements, {etats, trades} = suivreLeBot(ev);
-  const prix = x => nb(x, ix.chiffres, true), o = {...DEPART, ...memoire.lire("rejeu", {})};
-  const lignes = verifications(p), sensPermis = [achats(p) && 1, ventes(p) && -1].filter(Boolean);
+  const prix = x => nb(x, ix.chiffres, true), o = {...DEPART, ...memoire.lire("rejeu", {})}, com = creerCommentaire({p, c, prix});
   const scene = creerScene(z.toile, {c, minutes: ix.minutes, volets: volets(c, p), prix});
 
   /* ---------------- Bougies, chargées par paquets ---------------- */
@@ -105,7 +73,7 @@ export async function monterRejeu(page, t) {
 
   /* ---------------- Se déplacer dans le temps ---------------- */
 
-  let T = 1, joue = false, change = true, refaire = true, reserve = 0, avant = 0, visibles = scene.mesurer(o.zoom), sensVu = 0;
+  let T = 1, joue = false, change = true, refaire = true, reserve = 0, avant = 0, visibles = scene.mesurer(o.zoom);
   /* Nombre d'événements déjà arrivés au moment x */
   function arrives(x) { let a = 0, b = ev.length; while (a < b) { const m = (a + b) >> 1; ev[m].t <= x + PEU ? a = m + 1 : b = m; } return a; }
   /* Pas suivant : la fin de la bougie, ou une étape à l'intérieur quand le détail existe */
@@ -159,18 +127,19 @@ export async function monterRejeu(page, t) {
     const cours = bougies[bougies.length - 1][c.cloture], visible = e => e.t > premier && e.t <= T + PEU;
     scene.dessiner({premier, bougies, refaire, debut: ix.debut, plan: s.plan,
       trades: trades.filter(x => x.sortie.t > premier && x.sortie.t <= T + PEU),
-      signaux: ev.slice(arrives(premier), k).filter(e => visible(e) && ["signal", "passe", "bloque"].includes(e.q)).map(e => ({t: e.t, sens: e.sens, garde: e.q === "signal"}))});
+      signaux: signaux(ev.slice(arrives(premier), k).filter(visible))});
     refaire = false;
 
     const date = dateDe(T), dernier = bougie(Math.floor(T + PEU) - 1) || bougies[0];
-    z.date.textContent = typo(`${enUTC(date, {weekday: "long", day: "numeric", month: "long", year: "numeric"})}, ${heureDe(date)}`);
+    z.date.textContent = typo(long(date));
     z.capital.textContent = nb(dernier[c.capital], 0) + " €";
     z.trades.textContent = s.trades ? `${s.trades}, ${dontGagnants(s)}` : "aucun";
     z.place.value = T; z.place.setAttribute("aria-valuetext", z.date.textContent);
     $(".frise-ici", z.frise)?.setAttribute("transform", `translate(${((T - ix.debut) / (ix.total - ix.debut || 1) * z.frise.clientWidth).toFixed(1)} 0)`);
-    poser(z.maintenant, maintenant(s, dernier, cours));
-    poser(z.controle, s.plan ? surveille(s.plan, (date - s.plan.le) / 3600) : controle(dernier));
-    poser(z.gestes, gestes(k));
+    poser(z.maintenant, T < ix.total ? com.etat({plan: s.plan, situation: dernier[c.situation], cours})
+      : `<h3>Fin du test</h3><p>${s.trades ? `${pluriel(s.trades, "trade")}, ${dontGagnants(s)}. Total : <b class="${s.gain < 0 ? "moins" : "plus"}">${euros(s.gain)}</b>.` : "Le bot n'a pris aucun trade."}</p>`);
+    poser(z.controle, s.plan ? com.surveille(s.plan, (date - s.plan.le) / 3600) : com.controle(dernier, "Le test s'arrête ici."));
+    poser(z.gestes, com.gestes(ev, etats, k, T, true) || `<li class="doux petit">Rien encore. Le premier signal arrive le ${ev.length ? court(ev[0].d) : "jamais, sur ce test"}.</li>`);
     z.etat.textContent = $("h3", z.maintenant).textContent;
     scene.nommer(`${z.date.textContent}. ${z.etat.textContent}. Prix : ${prix(cours)}.`);
     boutonLecture();
@@ -180,48 +149,6 @@ export async function monterRejeu(page, t) {
   function boutonLecture() {
     const fini = T >= ix.total;
     poser(z.lecture, joue ? `${icone("pause")}Pause` : `${icone(fini ? "annuler" : "tester")}${fini ? "Revoir" : "Lecture"}`);
-  }
-
-  /* L'état du bot en une phrase, et la position du prix entre le stop et l'objectif */
-  function maintenant(s, b, cours) {
-    const q = s.plan, situation = b[c.situation];
-    if (T >= ix.total) return `<h3>Fin du test</h3><p>${s.trades ? `${pluriel(s.trades, "trade")}, ${dontGagnants(s)}. Total : <b class="${s.gain < 0 ? "moins" : "plus"}">${euros(s.gain)}</b>.` : "Le bot n'a pris aucun trade."}</p>`;
-    if (!q) {
-      const [titre, texte] = pause(situation, p) || ["Il cherche un signal", "Il contrôle chaque bougie dès qu'elle se ferme."];
-      return `<h3>${titre}</h3><p>${texte}</p>`;
-    }
-    const nom = q.sens > 0 ? "Achat" : "Vente", part = x => Math.max(0, Math.min(100, (x - q.depart) / (q.objectif - q.depart) * 100)), R = q.sens * (cours - q.entree) / Math.abs(q.entree - q.depart || 1);
-    const enEuros = q.ouvert ? q.acquis + (kraken() ? q.lots * (cours - q.entree) : R * q.risque * q.lots / q.tout) : 0, a = part(q.entree), x = part(cours);
-    const barre = `<div class="entre-deux" aria-hidden="true"><i class="${x >= a ? "gagne" : "perd"}" style="left:${Math.min(a, x).toFixed(1)}%;width:${q.ouvert ? Math.abs(x - a).toFixed(1) : 0}%"></i><b class="t-entree" style="left:${a.toFixed(1)}%"></b>${q.stop !== q.depart ? `<b class="t-stop" style="left:${part(q.stop).toFixed(1)}%"></b>` : ""}<b class="t-cours" style="left:${x.toFixed(1)}%"></b></div><div class="entre-noms"><span>Stop<br>${prix(q.stop)}</span><span style="left:${Math.max(27, Math.min(70, a)).toFixed(1)}%">Entrée<br>${prix(q.entree)}</span><span>Objectif<br>${prix(q.objectif)}</span></div>`;
-    if (!q.ouvert) return `<h3>${q.attend ? `Ordre ${q.sens > 0 ? "d'achat" : "de vente"} en attente` : `${nom} demandé`}</h3><p>${q.attend ? `Il attend que le prix ${q.sens > 0 ? "redescende" : "remonte"} à ${prix(q.entree)}, jusqu'au ${court(q.le + p.expiration * 3600)}.` : "Il part au premier prix disponible."}</p>${barre}`;
-    return `<h3>${nom} en cours : <span class="${enEuros < 0 ? "moins" : "plus"}">${euros(enEuros, 0)}</span></h3><p>Environ, au prix du moment, ${kraken() ? "avant les frais" : `soit ${signe(R, 1)} fois le risque`}. Ouvert le ${court(q.le)}.</p>${barre}`;
-  }
-
-  /* Un ordre attend ou un trade est ouvert : ce qui peut y mettre fin */
-  function surveille(q, heures) {
-    const l = surveillance(q, p, prix, heures), regles = l.filter(x => x[1] === undefined), gestion = l.filter(x => x[1] !== undefined);
-    const ligne = ([texte, fait]) => `<li class="${fait ? "ok" : ""}">${icone(fait ? "oui" : "inconnu")}<span>${txt(texte)}${fait ? `<span class="cache"> : fait</span>` : ""}</span></li>`;
-    return `<h3>${q.ouvert ? "Ce qui peut fermer le trade" : "Ce qui peut retirer l'ordre"}</h3><ul>${regles.map(ligne).join("")}</ul>${gestion.length ? `<h3 class="suite">En chemin</h3><ul>${gestion.map(ligne).join("")}</ul>` : ""}`;
-  }
-
-  /* Ce que le bot a vérifié à la dernière clôture. Il regarde les deux sens : la page montre le plus proche d'un signal. */
-  function controle(b) {
-    const situation = b[c.situation], etudie = situation === 0, total = lignes.length, compte = m => lignes.filter(([n]) => m & n).length;
-    const notes = sensPermis.map(x => [x, b[x > 0 ? c.achat : c.vente]]);
-    if (etudie) { const [m1, m2] = notes.map(x => compte(x[1])); if (m2 !== undefined && m1 !== m2) sensVu = m1 > m2 ? 1 : -1; }
-    if (!sensPermis.includes(sensVu)) sensVu = sensPermis[0];
-    const m = notes.find(x => x[0] === sensVu)[1], raison = {1: "Un ordre attendait encore.", 2: "Un trade était encore ouvert."}[situation] || pause(situation, p)?.[0] + ".";
-    const texte = etudie ? (notes.some(x => (x[1] & 32) && compte(x[1]) === total) ? "Toutes les conditions sont réunies." : `Il manque ${pluriel(total - compte(m), "condition")}.`) : situation === 11 || situation === undefined ? "Le test s'arrête ici." : raison;
-    const valeur = n => { const r = c.rsi !== undefined && b[c.rsi]; return (n === 4 || p.setup === "rsi" && (n === 32) || p.setup === "perso" && n === 256) && r ? ` <span class="doux">(${nb(r, 0)})</span>` : ""; };
-    return `<h3>${sensPermis.length > 1 ? `Contrôle pour ${sensVu > 0 ? "acheter" : "vendre"}` : "Contrôle de la bougie"}</h3><p>${texte}</p><ul class="${etudie ? "" : "eteint"}">${lignes.map(([n, achat, vente]) => { const oui = etudie && m & n; return `<li class="${oui ? "ok" : ""}">${icone(etudie ? (oui ? "oui" : "non") : "inconnu")}<span>${txt(sensVu > 0 ? achat : vente)}${etudie ? valeur(n) : ""}<span class="cache"> : ${etudie ? (oui ? "oui" : "non") : "pas vérifié"}</span></span></li>`; }).join("")}</ul>`;
-  }
-
-  const recit = k => raconter(ev[k], {p, prix, ouvert: etats[k].plan});
-  function gestes(k) {
-    const l = [];
-    for (let i = k - 1; i >= 0 && l.length < 6; i--) if (marquant(ev[i]) || i === k - 1 || marquant(ev[i + 1])) l.push(i);
-    if (!l.length) return `<li class="doux petit">Rien encore. Le premier signal arrive le ${ev.length ? court(ev[0].d) : "jamais, sur ce test"}.</li>`;
-    return l.map(i => { const [titre, texte, ton] = recit(i); return `<li class="${ton || ""}${ev[i].t > T - 1 ? " neuf" : ""}"><button type="button" data-r="aller" data-t="${ev[i].t}"><small class="doux">${court(ev[i].d)}</small><b>${txt(titre)}</b><span>${txt(texte)}</span></button></li>`; }).join("");
   }
 
   /* ---------------- Frise : le capital sur tout le test, et chaque trade ---------------- */
@@ -235,17 +162,8 @@ export async function monterRejeu(page, t) {
 
   /* ---------------- Toutes ses décisions, en tableau ---------------- */
 
-  const liste = decisions(ev), GENRES = {tout: "Tout", trade: "Trades", retire: "Ordres retirés", ecarte: "Signaux écartés", ignore: "Signaux ignorés", protection: "Protections"};
   let genre = "tout", toutes = false;
-  function tableau() {
-    const l = liste.filter(d => genre === "tout" || d.genre === genre), vus = toutes ? l : l.slice(0, 30), n = g => liste.filter(d => d.genre === g).length, signaux = liste.length - n("protection");
-    if (!liste.length) return poser(z.decisions, `<h2>Toutes ses décisions</h2><p class="intro">Le bot n'a trouvé aucun signal pendant ce test.</p>`);
-    const phrase = d => { const [titre, texte] = recit(ev.indexOf(d.fin)); return d.genre === "trade" ? `Trade ${d.fin.gain < 0 ? "perdant" : "gagnant"} : ${titre.charAt(0).toLowerCase() + titre.slice(1)}` : `${titre} : ${texte.charAt(0).toLowerCase() + texte.slice(1)}`; };
-    poser(z.decisions, `<h2>Toutes ses décisions</h2><p class="intro">${pluriel(signaux, "signal", "signaux")} en tout : ${n("trade")} ${n("trade") > 1 ? "sont devenus des trades" : "est devenu un trade"}, ${pluriel(n("retire"), "ordre")} ${n("retire") > 1 ? "n'ont" : "n'a"} pas été ${n("retire") > 1 ? "touchés" : "touché"}, ${n("ecarte") + n("ignore")} ${n("ecarte") + n("ignore") > 1 ? "ont été laissés" : "a été laissé"} de côté. Choisissez une ligne pour revoir le moment.</p>
-      <div class="seg petit" role="group" aria-label="Décisions affichées">${Object.entries(GENRES).filter(([g]) => g === "tout" || n(g)).map(([g, nom]) => `<label><input type="radio" name="genre-decision" value="${g}" ${g === genre ? "checked" : ""}><span>${nom} (${g === "tout" ? liste.length : n(g)})</span></label>`).join("")}</div>
-      <div class="feuille lancement"><div class="scroll"><table class="cliquable"><thead><tr><th scope="col">Date</th>${sensPermis.length > 1 ? `<th scope="col">Sens</th>` : ""}<th scope="col">Ce qu'il a fait</th><th class="n" scope="col">Résultat</th></tr></thead><tbody>${vus.map(d => `<tr><td><button type="button" class="lien-ligne" data-r="revoir" data-t="${d.debut.t}">${court(d.debut.d)}</button></td>${sensPermis.length > 1 ? `<td>${d.sens ? (d.sens > 0 ? "Achat" : "Vente") : ""}</td>` : ""}<td class="phrase">${txt(phrase(d))}</td><td class="n ${d.genre === "trade" ? (d.fin.gain < 0 ? "moins" : "plus") : "doux"}">${d.genre === "trade" ? euros(d.fin.gain, 2, true) : ""}</td></tr>`).join("")}</tbody></table></div>
-      ${vus.length < l.length ? `<button type="button" class="b lien" data-r="toutes">Voir les ${nb(l.length)} lignes</button>` : ""}</div>`);
-  }
+  const tableau = () => poser(z.decisions, com.tableau(ev, etats, {genre, toutes, lien: true, vide: "Le bot n'a trouvé aucun signal pendant ce test."}));
 
   /* ---------------- Boutons, curseurs et clavier ---------------- */
 
@@ -282,8 +200,7 @@ export async function monterRejeu(page, t) {
   z.toile.addEventListener("pointermove", m => {
     const x = scene.sous(m);
     if (!x) return cacher(z.toile);
-    const b = x.bougie, dedans = ev.filter(e => rang(e.t) === x.rang && e.t <= T + PEU && marquant(e)).slice(0, 3);
-    bulle(z.toile, x.x, Math.max(120, x.y), `<b>${court(b[0])}</b><span>Ouverture ${prix(b[c.ouverture])}, clôture ${prix(b[c.cloture])}</span><span>Plus haut ${prix(b[c.haut])}, plus bas ${prix(b[c.bas])}</span>${b[c.rapide] ? `<span>Moyennes : ${prix(b[c.rapide])} et ${prix(b[c.lente])}</span>` : ""}${c.rsi && b[c.rsi] ? `<span>RSI : ${nb(b[c.rsi], 0)}</span>` : ""}${dedans.map(e => `<span>${txt(recit(ev.indexOf(e))[0])}</span>`).join("")}`);
+    bulle(z.toile, x.x, Math.max(120, x.y), com.infos(x.bougie, ev.filter(e => rang(e.t) === x.rang && e.t <= T + PEU && marquant(e))));
   });
   z.toile.addEventListener("pointerleave", () => cacher(z.toile));
 
@@ -310,16 +227,6 @@ export async function monterRejeu(page, t) {
     if (change) montrer();
     requestAnimationFrame(image);
   });
-}
-
-/* Petits graphiques sous les bougies : seulement ce que ce bot regarde */
-function volets(c, p) {
-  const l = [];
-  if (c.rsi !== undefined) l.push({nom: "RSI", k: ["rsi"], seuils: p.setup === "rsi" ? [p.rsiBas, p.rsiHaut] : p.setup === "perso" && p.pRsi ? [p.pRsiSeuil, ...(ventes(p) ? [100 - p.pRsiSeuil] : [])] : [p.frsiMin, p.frsiMax]});
-  if (c.macd !== undefined) l.push({nom: "MACD", k: ["macd", "macdsignal"], seuils: [0]});
-  if (p.filtreVolume) l.push({nom: "Volume", k: ["volume"], seuils: []});
-  l.forEach(v => { v.seuils = [...new Set(v.seuils)].filter(x => x !== undefined && x > (v.nom === "RSI" ? 0 : -1) && x < 100); });
-  return l;
 }
 
 /* Touches : espace, flèches, N et P, + et −. Elles gardent leur sens normal dans un champ ou sur un bouton. */

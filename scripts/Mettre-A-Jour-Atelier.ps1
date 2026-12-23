@@ -4,11 +4,13 @@
 
 .DESCRIPTION
     1. récupère la dernière version du dépôt (git pull) ;
-    2. arrête la page web ;
+    2. arrête la page web, puis le MetaTrader du compte démo s'il est ouvert ;
     3. compile les robots ;
     4. installe les bibliothèques manquantes ;
     5. redémarre la page web et vérifie qu'elle répond.
-    Vos bots, vos tests et les accès sont conservés.
+    Vos bots, vos tests et les accès sont conservés. Les bots en service reprennent
+    tout seuls : la page web rouvre leur MetaTrader. Pendant la mise à jour, les
+    stops et les objectifs de leurs trades restent actifs chez le courtier.
 
 .EXAMPLE
     .\Mettre-A-Jour-Atelier.ps1
@@ -30,8 +32,8 @@ $Depot      = Split-Path -Parent $PSScriptRoot
 $DossierWeb = Join-Path $Depot 'web'
 
 # Un test en cours serait coupé : mieux vaut attendre sa fin
-if (Get-Process -Name 'terminal64' -ErrorAction SilentlyContinue) {
-    throw "MetaTrader est ouvert. Attendez la fin du test en cours, ou fermez MetaTrader, puis relancez ce script."
+if (Get-Process -Name 'terminal64' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq 'C:\MT5\terminal64.exe' }) {
+    throw "Le MetaTrader des tests est ouvert. Attendez la fin du test en cours, ou fermez-le, puis relancez ce script."
 }
 
 # 1. Dernière version du dépôt. En cas d'échec, la page web continue de tourner.
@@ -48,21 +50,33 @@ Get-CimInstance -ClassName Win32_Process -Filter "Name = 'python.exe'" |
     Where-Object { $_.CommandLine -like "*$DossierWeb*serveur.py*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
+# Les comptes suivis en direct : MetaTrader se ferme comme avec sa croix, pour charger ensuite le nouveau robot
+$Directs = @(Get-Process -Name 'terminal64' -ErrorAction SilentlyContinue | Where-Object { $_.Path -in 'C:\MT5-demo\terminal64.exe', 'C:\MT5-reel\terminal64.exe' })
+if ($Directs) {
+    Write-Host "     Fermeture du MetaTrader suivi en direct..."
+    foreach ($Direct in $Directs) { [void]$Direct.CloseMainWindow() }
+    $Directs | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+}
+
 try {
-    # 3. Robots
+    # 3. Robots. Si l'un d'eux ne se compile pas, la mise à jour continue : sa version précédente reste en place
     Write-Host "3/5  Compilation des robots..."
     & (Join-Path $PSScriptRoot 'Compiler-Robots.ps1')
+    $RobotsCompiles = $LASTEXITCODE -eq 0
 
     # 4. Bibliothèques Python (6>$null : sans les messages d'une première installation)
     Write-Host "4/5  Vérification des bibliothèques..."
     & (Join-Path $PSScriptRoot 'Installer-Atelier.ps1') 6>$null
 }
 finally {
-    # 5. Redémarrage, même si une compilation a échoué : la page dira ce qui manque
+    # 5. Redémarrage, même si une étape a échoué
     Write-Host "5/5  Redémarrage..."
     if ($Tache) { Start-ScheduledTask -TaskName $NomTache }
 }
 
+if (-not $RobotsCompiles) {
+    Write-Warning "Un robot ne s'est pas compilé. Son erreur est affichée plus haut, sous [ÉCHEC]."
+}
 if (-not $Tache) {
     Write-Host "[OK] Cairn est à jour. Démarrez-le avec .\scripts\Demarrer-Atelier.ps1 -Reseau"
     return

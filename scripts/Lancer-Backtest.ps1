@@ -80,8 +80,8 @@ if (-not (Test-Path -LiteralPath $FichierRobot)) {
 if ([datetime]::ParseExact($Du, 'yyyy.MM.dd', $null) -ge [datetime]::ParseExact($Au, 'yyyy.MM.dd', $null)) {
     throw "La date de début ($Du) doit précéder la date de fin ($Au)."
 }
-# Un MT5 déjà ouvert ignorerait la configuration : on refuse de continuer
-if (Get-Process -Name terminal64 -ErrorAction SilentlyContinue) {
+# Un MT5 déjà ouvert ignorerait la configuration : on refuse de continuer. Celui du compte démo, dans C:\MT5-demo, ne gêne pas.
+if (Get-Process -Name terminal64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Terminal }) {
     throw "MetaTrader 5 est déjà ouvert. Fermez-le avant de lancer un backtest automatique."
 }
 

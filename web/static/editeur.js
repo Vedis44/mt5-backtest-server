@@ -1,7 +1,7 @@
 /* Création et réglage d'un bot, étape par étape. */
 
 import {$, $$, centrer, curseur, dire, esc, icone, memoire, nb, pluriel, riche, txt, typo} from "./outils.js";
-import {A, aMoi, actif, apresPertes, capitalExemple, enjeu, equilibre, heuresBougie, kraken, libelle, ordreAttend, pertesPour, testsDe, unite, ventes} from "./donnees.js";
+import {A, aMoi, actif, apresPertes, capitalExemple, enjeu, enService, equilibre, heuresBougie, kraken, libelle, ordreAttend, pertesPour, testsDe, unite, ventes} from "./donnees.js";
 import {aide, etapesDe, ETAPES, GROUPES, selon, STRATEGIES} from "./textes.js";
 import {hauteurPlan, plan, souligner} from "./plan.js";
 import {enClair, pointsAVerifier} from "./conseils.js";
@@ -19,12 +19,13 @@ const premier = p => p.sens === "ventes" ? -1 : sens;
 /* ---------------- Page ---------------- */
 
 export function enteteBot(b, onglet) {
-  const n = testsDe(b.id).length, a = aMoi(b);
+  const n = testsDe(b.id).length, a = aMoi(b), s = enService(b.id), direct = s ? `<a class="b" href="#/direct/${s.id}">${icone("direct")}Le voir en direct</a>` : a && A.etat.direct ? `<button class="b" data-a="service" data-id="${b.id}">${icone("direct")}Mettre en service</button>` : "";
   return `<a class="retour" href="#/">${icone("retour")}Bots</a>
   <div class="tete-bot"><div class="nom-bot"><input data-nom value="${esc(A.brouillon.nom)}" maxlength="50" aria-label="Nom du bot" ${a ? "" : "readonly"}>${a ? icone("stylo") : ""}</div>
     <div class="rang pousse">${a ? `<span id="sauve" role="status" class="petit doux">Enregistré</span><button class="b carre" data-a="defaire" title="Annuler la dernière modification" aria-label="Annuler la dernière modification" ${A.brouillon.passe?.length ? "" : "disabled"}>${icone("annuler")}</button>
-      <button class="b" data-a="copier" data-id="${b.id}">${icone("copier")}Dupliquer</button><button class="b p" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>`
-    : `<button class="b p" data-a="copier" data-id="${b.id}">${icone("copier")}Dupliquer ce bot</button>`}</div></div>
+      <button class="b" data-a="copier" data-id="${b.id}">${icone("copier")}Dupliquer</button>${direct}<button class="b p" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>`
+    : `${direct}<button class="b p" data-a="copier" data-id="${b.id}">${icone("copier")}Dupliquer ce bot</button>`}</div></div>
+  ${s && a ? `<p class="note bleue">Ce bot est en service sur le compte ${s.compte === "demo" ? "démo" : "réel"}, avec les réglages qu'il avait à ce moment-là. Vos changements ici n'y touchent pas.</p>` : ""}
   ${a ? "" : `<p class="note bleue">Ce bot appartient à ${esc(b.auteur)} : vous pouvez le lire, pas le modifier. Dupliquez-le pour partir de ses réglages.</p>`}
   <div class="onglets"><a href="#/bot/${b.id}" ${onglet === "reglages" ? 'aria-current="page"' : ""}>Réglages</a><a href="#/bot/${b.id}/tests" ${onglet === "tests" ? 'aria-current="page"' : ""}>Résultats${n ? ` (${n})` : ""}</a></div>`;
 }

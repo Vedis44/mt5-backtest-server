@@ -18,7 +18,8 @@ import etude
 
 BLOC = 1000              # bougies par fichier
 POINTS = 600             # points de la courbe du capital, sous la lecture
-AVANT = 12               # situation d'une bougie d'avant le test
+AVANT = 12               # situation d'une bougie d'avant le test ou la mise en service
+INCONNUE = 11            # situation d'une bougie pas encore fermée
 # Ce que le robot décide au premier prix qui suit la fermeture d'une bougie
 DECISIONS = {"signal", "passe", "large", "petit", "bloque", "ordre", "refus", "annule", "stop", "protection"}
 
@@ -37,6 +38,7 @@ EVENEMENTS = {
     "partiel": ("lots", "prix", "gain"),
     "sortie": ("lots", "prix", "gain", "raison"),
     "protection": ("raison", "jusqua"),
+    "consigne": ("raison",),                        # en direct : marche, pause ou fermer, demandé dans la page
 }
 
 

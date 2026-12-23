@@ -4,7 +4,7 @@ Serveur de backtest MetaTrader 5 piloté par un bot Discord.
 
 Un backtest consiste à rejouer une stratégie de trading sur l'historique des prix pour voir ce qu'elle aurait donné. Ce dépôt contient tout ce qu'il faut pour lancer ces tests depuis un salon Discord et recevoir les résultats (résumé chiffré, courbe de capital, rapport complet) dans ce même salon.
 
-> **Périmètre actuel :** MetaTrader 5, compte démo `MetaQuotes-Demo`, backtest uniquement. Aucun trading réel.
+> **Périmètre actuel :** MetaTrader 5, backtests, puis bots en direct sur un compte démo. Aucun trading réel : le robot refuse tout compte réel.
 
 ## Architecture
 
@@ -44,7 +44,7 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 ## Sécurité
 
 - Aucun secret dans ce dépôt : le jeton Discord est dans `discord-bot/.env` sur la VM uniquement (modèle : `.env.example`).
-- Le mot de passe du compte démo est saisi uniquement dans MetaTrader.
+- Le mot de passe du compte démo est saisi uniquement dans MetaTrader. Cairn ne le voit jamais.
 - Import de DLL désactivé dans MetaTrader 5.
 - Seul le rôle Discord autorisé peut lancer des backtests ou déposer des robots.
 
@@ -55,7 +55,7 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 
 ### Cairn, la page web
 
-Cairn sert à créer des bots, à les tester dans MetaTrader 5, à les regarder agir au ralenti et à comparer les résultats, sans argent réel. Installation, démarrage et dépannage : [`docs/cairn.md`](docs/cairn.md). Règles des setups : [`docs/strategies/bot-modulaire.md`](docs/strategies/bot-modulaire.md).
+Cairn sert à créer des bots, à les tester dans MetaTrader 5, à les regarder agir au ralenti et à comparer les résultats. Un bot testé peut ensuite agir en direct sur un compte démo, sans argent réel. Installation, démarrage et dépannage : [`docs/cairn.md`](docs/cairn.md). Règles des setups : [`docs/strategies/bot-modulaire.md`](docs/strategies/bot-modulaire.md).
 
 ### Lancer un backtest à la main (dans la VM, MT5 fermé)
 

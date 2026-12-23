@@ -9,8 +9,6 @@ Pour chaque test :
   4. prépare le journal du robot pour la page qui le rejoue (rejeu.py).
 """
 
-import csv
-import io
 import os
 import re
 import shutil
@@ -18,6 +16,8 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+
+import psutil
 
 import analyse
 import base
@@ -28,8 +28,7 @@ MT5 = Path(os.getenv("MT5_PATH", r"C:\MT5"))
 DEPOT = Path(__file__).resolve().parent.parent
 RAPPORTS = DEPOT / "reports" / "web"
 ROBOT = r"Projet\BotModulaire"
-FICHIER_ROBOT = MT5 / "MQL5" / "Experts" / "Projet" / "BotModulaire.ex5"
-CODE_ROBOT = DEPOT / "experts" / "bot-modulaire" / "BotModulaire.mq5"
+CODE_ROBOT = DEPOT / "experts" / "bot-modulaire"
 # Dossier commun de MetaTrader, utilisé par le robot pour écrire ses résultats
 COMMUN = Path(os.getenv("APPDATA", "")) / "MetaQuotes" / "Terminal" / "Common" / "Files" / "mt5web"
 DELAI_MAX = 60 * 60  # secondes
@@ -38,6 +37,7 @@ reveil = threading.Event()     # réveille la file quand un test est ajouté
 etat = {"message": ""}         # ce que la page affiche sur le serveur
 _en_cours = {"id": None, "processus": None, "annule": False}
 _verrou = threading.Lock()
+_ouverts = {}                  # MetaTrader déjà trouvés parmi les programmes : {chemin: processus}
 
 
 class TestEchoue(Exception):
@@ -48,23 +48,31 @@ class TestAnnule(Exception):
     pass
 
 
-def etat_robot():
+def etat_robot(mt5=MT5, nom="BotModulaire"):
     """« absent », « ancien » (le code a changé depuis la compilation) ou « pret »."""
-    if not FICHIER_ROBOT.exists():
+    projet = mt5 / "MQL5" / "Experts" / "Projet"
+    if not (projet / f"{nom}.ex5").exists():
         return "absent"
-    compile_depuis = FICHIER_ROBOT.with_suffix(".mq5")    # copie laissée par Compiler-Robots.ps1
-    if CODE_ROBOT.exists() and compile_depuis.exists() and compile_depuis.read_bytes() != CODE_ROBOT.read_bytes():
-        return "ancien"
+    for code in (CODE_ROBOT / f"{nom}.mq5", *CODE_ROBOT.glob("*.mqh")):
+        copie = projet / code.name                        # laissée par Compiler-Robots.ps1
+        if not copie.exists() or copie.read_bytes() != code.read_bytes():
+            return "ancien"
     return "pret"
 
 
-def mt5_ouvert():
-    """True si MetaTrader est déjà lancé : il ignorerait alors notre configuration."""
-    if os.name != "nt":
-        return False
-    r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq terminal64.exe", "/FO", "CSV", "/NH"],
-                       capture_output=True, text=True, encoding="oem", errors="replace")
-    return any(l and l[0].lower() == "terminal64.exe" for l in csv.reader(io.StringIO(r.stdout)))
+def metatrader(mt5=MT5):
+    """Le MetaTrader ouvert depuis ce dossier, ou None. Chaque compte a le sien : voir direct.py."""
+    chemin = os.path.normcase(mt5 / "terminal64.exe")
+    if chemin in _ouverts and _ouverts[chemin].is_running():
+        return _ouverts[chemin]
+    for p in psutil.process_iter(["name"]):
+        try:
+            if (p.info["name"] or "").lower() == "terminal64.exe" and os.path.normcase(p.exe()) == chemin:
+                _ouverts[chemin] = p
+                return p
+        except psutil.Error:                              # programme déjà fermé, ou protégé
+            continue
+    return None
 
 
 def lancer_mt5(ini):
@@ -141,8 +149,8 @@ def executer(test):
     if etat_robot() != "pret":
         # Un robot plus ancien ignorerait les nouveaux réglages sans le dire
         raise TestEchoue("Le robot n'est pas compilé dans sa dernière version : lancez scripts\\Compiler-Robots.ps1 sur la VM.")
-    while mt5_ouvert():
-        etat["message"] = "MetaTrader est ouvert sur la VM : fermez-le pour lancer les tests."
+    while metatrader():                                    # déjà ouvert, il ignorerait notre configuration
+        etat["message"] = "Le MetaTrader des backtests est ouvert sur la VM : fermez-le pour lancer les tests."
         if _en_cours["annule"]:
             raise TestAnnule()
         time.sleep(5)

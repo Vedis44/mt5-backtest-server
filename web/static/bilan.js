@@ -3,7 +3,7 @@
    Rien n'est relancé ici : tout se lit dans les tests déjà faits. */
 
 import {esc, heure, icone, jour, nb, pluriel, signe, txt} from "./outils.js";
-import {A, aMoi, dernierTest, ecarts, facteurTexte, kraken, libelle, reperes, testsDe, valeur} from "./donnees.js";
+import {A, aMoi, dernierTest, ecarts, facteurTexte, kraken, libelle, reperes, testsDe, valeur, versDirect} from "./donnees.js";
 import {tracerColonnes} from "./graphiques.js";
 
 const couleur = x => x > 0 ? "plus" : x < 0 ? "moins" : "";
@@ -47,11 +47,11 @@ function ou(b, ref) {
   // Un bot qui perd : comprendre d'abord pourquoi, avant de le tester plus longtemps
   const suivant = l[0].ok && r.net < 0 && l.find(x => x.id === "facteur") || l.find(x => !x.ok);
   const phrase = !l[0].ok ? "Ses réglages ont changé depuis : les chiffres ci-dessous décrivent encore les anciens."
-    : n === l.length ? "Tous les contrôles sont passés. C'est bon signe, pas une garantie : le passé ne se répète jamais à l'identique."
+    : n === l.length ? `Tous les contrôles sont passés. C'est bon signe, pas une garantie : le passé ne se répète jamais à l'identique.${A.etat.direct ? " Regardez-le maintenant agir sur un compte démo." : ""}`
     : r.net > 0 ? `Il gagne ${nb(r.net_pct, 1)} % sur sa période de réglage. ${l.length - n > 1 ? `Il reste ${l.length - n} contrôles` : "Il reste un contrôle"} avant de s'y fier.`
     : `Il perd ${nb(-r.net_pct, 1)} % sur sa période de réglage. Cherchez d'abord pourquoi avant de le pousser plus loin.`;
-  const [action, valeurAction, libelle] = suivant?.action || [];
-  const bouton = !suivant || action && !aMoi(b) ? "" : action ? `<button class="b p" data-a="${action}" data-id="${valeurAction}">${libelle}</button>` : `<a class="b p" href="${valeurAction}">${libelle}</a>`;
+  const [action, valeurAction, libelle] = suivant ? suivant.action || [] : A.etat.direct ? versDirect(b) : [];
+  const bouton = !libelle || action && !aMoi(b) ? "" : action ? `<button class="b p" data-a="${action}" data-id="${valeurAction}">${libelle}</button>` : `<a class="b p" href="${valeurAction}">${libelle}</a>`;
   return `<section class="feuille dedans bilan"><div class="tete-lot"><div><h2>Où en est ce bot ?</h2><p>${txt(phrase)}</p></div><div class="rang pousse">${bouton}</div></div>
     <p class="avancee" role="img" aria-label="${n} contrôles passés sur ${l.length}">${l.map(x => `<i class="${x.ok === null ? "" : x.ok ? "ok" : "ko"}"></i>`).join("")}<span>${n} sur ${l.length}</span></p>
     <ul class="reperes">${l.map(x => `<li class="${x.ok === null ? "" : x.ok ? "ok" : "ko"}${x === suivant ? " suivant" : ""}">${icone(x.ok === null ? "inconnu" : x.ok ? "oui" : "non")}<div><b>${txt(x.titre)}<span class="cache"> : ${x.ok === null ? "inconnu" : x.ok ? "oui" : "non"}</span></b><p>${txt(x.texte)}</p></div></li>`).join("")}</ul></section>`;

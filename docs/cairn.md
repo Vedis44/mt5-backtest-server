@@ -1,11 +1,12 @@
 # Cairn : installation et utilisation
 
-Cairn est une page web servie par la VM. On y crée des bots, on les teste dans MetaTrader 5, on les regarde agir et on compare les résultats. Aucun ordre réel n'est possible.
+Cairn est une page web servie par la VM. On y crée des bots, on les teste dans MetaTrader 5, on les regarde agir et on compare les résultats. Un bot testé peut ensuite agir aux prix du moment sur un compte démo, où l'argent est fictif. Le compte réel est fermé : le robot y refuse tout ordre.
 
 ```
-Navigateur ──► web/serveur.py ──► file d'attente (un test à la fois) ──► MetaTrader 5
-                    │                                                        │
-              web/donnees/atelier.db  ◄── résultats et journal ◄── BotModulaire
+                                   ┌──► C:\MT5        BotModulaire : les tests, un à la fois
+Navigateur ──► page web (web/) ────┤
+                    │              └──► C:\MT5-demo   CairnDirect : les bots en service, sur le compte démo
+          web/donnees/atelier.db
 ```
 
 > Cairn s'appelait « Atelier » jusqu'à la version 6. Les scripts, la tâche planifiée et la base de données ont gardé ce mot dans leur nom, pour que l'installation existante continue de fonctionner.
@@ -90,9 +91,64 @@ Set-Location C:\mt5-backtest-server\web
 .\.venv\Scripts\python.exe utilisateurs.py ajouter votre-nom
 ```
 
+## Faire agir un bot en direct, sur un compte démo
+
+Chaque compte a son propre MetaTrader, dans son dossier. Les tests et le direct tournent ainsi en même temps, sans se gêner.
+
+| Dossier | Rôle |
+| --- | --- |
+| `C:\MT5` | Les tests |
+| `C:\MT5-demo` | Le compte démo : prix du moment, argent fictif |
+| `C:\MT5-reel` | Le compte réel. Il n'existe pas encore |
+
+1. **Installer le MetaTrader du compte démo**, une seule fois. Fermez celui des tests, puis, dans une console PowerShell **administrateur** :
+
+   ```powershell
+   Set-Location C:\mt5-backtest-server
+   .\scripts\Preparer-Compte.ps1
+   ```
+
+   Résultat attendu : `[OK] Le MetaTrader du compte démo est prêt.` Ne l'ouvrez pas vous-même : c'est Cairn qui le lance, avec son robot.
+
+2. **Relier le compte**, avec la page **En direct**. Elle guide un administrateur : ouvrir MetaTrader, s'y connecter sur l'écran de la VM, puis vérifier le numéro du compte et le relier. Le mot de passe se tape dans MetaTrader. Cairn ne le voit jamais.
+
+3. **Mettre un bot en service**, depuis la même page. Seul un bot testé avec ses réglages actuels est accepté. Ses réglages sont copiés à ce moment-là : le modifier ensuite ne change rien à ce qui tourne.
+
+### Ce qui se passe en cas d'arrêt
+
+| Ce qui s'arrête | Conséquence |
+| --- | --- |
+| Votre navigateur, ou la page web | Aucune : les bots continuent |
+| MetaTrader | Cairn le rouvre en quelques secondes, et chaque bot reprend où il en était |
+| La session Windows, la VM ou Internet | Les bots ne décident plus rien. Les stops et les objectifs déjà placés restent actifs chez le courtier |
+
+La VM doit donc rester allumée, session ouverte, du dimanche soir au vendredi soir. Une mise à jour de Windows peut la redémarrer : ouvrez alors votre session une fois, Cairn relance le reste.
+
+### Les protections
+
+- Les bots n'agissent que sur le numéro de compte relié dans la page. Si MetaTrader passe sur un autre compte, ils s'arrêtent.
+- Le robot refuse tout compte réel (`InpCompteReel` vaut 0 dans `CairnDirect.mq5`). La commande qui en autorisera un, par son numéro, sera écrite après l'essai sur démo.
+- Chacun peut mettre en service, mettre en pause et arrêter ses propres bots. Le bouton **Tout fermer** est ouvert à toute personne qui a un accès.
+- L'import de DLL reste désactivé dans les deux MetaTrader.
+- Les limites de perte d'un bot se calculent sur le compte entier. Un retrait d'argent y ressemble à une perte : arrêtez les bots avant, remettez-les en service après.
+
+### Comment la page et le robot se parlent
+
+Par des fichiers, dans `C:\MT5-demo\MQL5\Files\cairn` :
+
+| Fichier | Écrit par | Contenu |
+| --- | --- | --- |
+| `consignes.csv` | La page | Compte relié, bots en service, réglages, et ce que chacun doit faire : marche, pause ou fermer |
+| `etat.csv` | Le robot, chaque seconde | Compte, prix, ordres et trades en cours |
+| `symboles.csv` | Le robot | Symboles proposés par le courtier |
+| `journal\` | Le robot | Chaque bougie et chaque décision, un fichier par bot |
+| `memoire\` | Le robot | De quoi reprendre après un arrêt, un fichier par bot |
+
 ## Mettre à jour
 
-Attendez la fin du test en cours et fermez MetaTrader. Puis, dans une console PowerShell **administrateur** :
+Attendez la fin du test en cours et fermez le MetaTrader des tests. Celui du compte démo peut rester ouvert : le script le ferme, puis Cairn le rouvre et les bots reprennent. Pendant ces quelques minutes, les stops et les objectifs restent actifs chez le courtier.
+
+Dans une console PowerShell **administrateur** :
 
 ```powershell
 Set-Location C:\mt5-backtest-server
@@ -100,6 +156,8 @@ Set-Location C:\mt5-backtest-server
 ```
 
 Le script récupère la dernière version, compile les robots et redémarre la page web. Résultat attendu à la fin : `[OK] Cairn MT5 est à jour`, suivi du numéro de version. Ce numéro s'affiche aussi en bas de la fenêtre de votre compte.
+
+Une ligne `[ÉCHEC]` signale un robot qui ne se compile pas. Sa version précédente reste en place. Les lignes affichées dessous disent où est l'erreur.
 
 Vos bots, vos tests et les accès sont conservés.
 
@@ -130,11 +188,16 @@ La page **Stratégies** recueille les règles exactes d'une stratégie, avec des
 | Message | Cause et solution |
 | --- | --- |
 | Le robot n'est pas encore compilé, ou il a changé depuis sa dernière compilation | Lancez `scripts\Compiler-Robots.ps1`. Cairn refuse les tests d'ici là : un ancien robot ignorerait les nouveaux réglages |
-| MetaTrader est ouvert sur la VM | Fermez MetaTrader : les tests en attente partent seuls |
+| MetaTrader est ouvert sur la VM | Fermez celui des tests, dans `C:\MT5` : les tests en attente partent seuls. Celui du compte démo ne gêne pas |
 | MetaTrader n'a produit aucun résultat | Vérifiez le nom exact du symbole dans MetaTrader et les dates. Les dernières lignes du journal sont affichées dans le test |
 | Le robot n'a pas reçu les réglages | Le fichier `.set` n'a pas été lu. Regardez `reports\web\<test>\test.ini` |
 | Aucun trade | La page du test en donne la raison |
 | Cairn n'a pas pu se charger, ou la page reste sur « Chargement » | Un bloqueur de publicités arrête sans doute un fichier : désactivez-le pour cette adresse. Si le fichier est nouveau, renommez-le (voir « L'affichage, fichier par fichier ») |
+| En direct : MetaTrader ne répond pas | Regardez l'écran de la VM : une fenêtre attend peut-être une réponse. Sinon, bouton **Relancer MetaTrader**. Après cinq minutes de silence, Cairn le relance aussi tout seul, une fois par heure au plus |
+| En direct : rien ne se passe après la connexion du compte | Le symbole de départ, EURUSD, porte peut-être un autre nom chez ce courtier. Recopiez le nom exact dans l'étape « Y connecter le compte démo », puis **C'est fait** |
+| En direct : trading automatique coupé | Le bouton « Algo Trading » de MetaTrader est éteint. **Relancer MetaTrader** le rallume |
+| En direct : trading refusé | Le compte est connecté avec le mot de passe investisseur, qui permet seulement de regarder. Reconnectez-le avec le mot de passe principal |
+| En direct : aucun nouveau prix | Le marché est fermé : du vendredi soir au dimanche soir, et certains jours fériés |
 
 ## Fichiers
 
@@ -145,6 +208,7 @@ La page **Stratégies** recueille les règles exactes d'une stratégie, avec des
 | `web/moteur.py` | File d'attente et lancement de MetaTrader |
 | `web/analyse.py` | Lecture des résultats |
 | `web/rejeu.py`, `web/etude.py` | Journal du test : découpage pour le ralenti, et ce qu'il apprend sur le bot |
+| `web/direct.py` | Comptes démo et réel : échanges avec le robot, bots en service, surveillance de MetaTrader |
 | `web/base.py` | Enregistrement dans SQLite |
 | `web/serveur.py` | Pages et accès |
 | `web/utilisateurs.py` | Gestion des mots de passe |
@@ -152,6 +216,19 @@ La page **Stratégies** recueille les règles exactes d'une stratégie, avec des
 | `web/static/` | Affichage, détaillé ci-dessous |
 | `web/donnees/` | Bots, tests, stratégies décrites, images, vidéo et accès. Exclu de Git |
 | `reports/web/` | Rapport MetaTrader, bougies et journal de chaque test. Exclu de Git |
+| `experts/bot-modulaire/Reglages.mqh` | Liste des réglages, commune aux deux robots |
+| `experts/bot-modulaire/Bot.mqh` | Toutes les règles d'un bot, communes au test et au direct |
+| `experts/bot-modulaire/BotModulaire.mq5` | Robot des tests |
+| `experts/bot-modulaire/CairnDirect.mq5` | Robot du direct |
+
+| Script | Rôle |
+| --- | --- |
+| `Mettre-A-Jour-Atelier.ps1` | Tout mettre à jour, en une commande |
+| `Compiler-Robots.ps1` | Compiler les robots, et les copier dans chaque MetaTrader |
+| `Preparer-Compte.ps1` | Installer le MetaTrader du compte démo |
+| `Installer-Atelier.ps1` | Installer la page web |
+| `Demarrer-Atelier.ps1` | Démarrer la page web à la main |
+| `Activer-Demarrage-Auto.ps1` | La démarrer à chaque ouverture de session |
 
 ### L'affichage, fichier par fichier
 
@@ -170,6 +247,8 @@ Si vous ajoutez un fichier, cherchez d'abord son nom dans la [liste EasyPrivacy]
 | `resultats.js`, `graphiques.js` | Résultats, comparaison, rapport à imprimer et graphiques |
 | `etude.js`, `bilan.js` | Analyse détaillée d'un test, et suivi d'un bot test après test |
 | `rejeu.js`, `scene.js`, `recit.js` | Lecture au ralenti : commandes, dessin des bougies, phrases qui expliquent chaque décision |
+| `direct.js`, `suivi.js` | Page « En direct » : comptes et bots en service, puis un bot vu de près |
+| `commentaire.js` | Phrase affichée pour chaque décision, commune au ralenti et au direct |
 | `plan.js` | Schéma d'un trade, dessiné d'après les réglages |
 | `conseils.js` | Résumé du bot en français, points à vérifier, commentaire des résultats |
 | `surprise.js` | Code secret |
@@ -178,10 +257,14 @@ Si vous ajoutez un fichier, cherchez d'abord son nom dans la [liste EasyPrivacy]
 | `icone.svg`, `photos/` | Icône et photos des menus |
 | `barlow-*.woff2` | Police Barlow, sous licence OFL |
 
-Pour changer la photo d'un menu, remplacez son fichier dans `photos/` en gardant le même nom : `bots`, `comparer`, `strategies`, `guide` ou `acces`, au format WebP, de 1 920 × 380 points. La montagne de la page de connexion est à part : sa crête est tracée dans `graphiques.js`.
+Pour changer la photo d'un menu, remplacez son fichier dans `photos/` en gardant le même nom : `bots`, `ciel` (En direct), `comparer`, `strategies`, `guide` ou `acces`, au format WebP, de 1 920 × 380 points. La montagne de la page de connexion est à part : sa crête est tracée dans `graphiques.js`.
 
 ### Ajouter un réglage
 
-1. Ajoutez le paramètre `input` dans `BotModulaire.mq5` et utilisez-le dans le code.
-2. Ajoutez une ligne dans `web/reglages.json`, avec le même nom dans `mql`. Son explication va dans `AIDE`, dans `web/static/textes.js`.
-3. Recompilez le robot et redémarrez Cairn.
+1. Dans `Reglages.mqh`, ajoutez-le à la structure et à la fonction `Donner()`, puis augmentez `NB_REGLAGES` de 1.
+2. Dans `BotModulaire.mq5`, ajoutez le même nom deux fois : une ligne `input` et une ligne `PRENDRE`.
+3. Dans `Bot.mqh`, utilisez-le : `r.` suivi de son nom.
+4. Dans `web/reglages.json`, ajoutez une ligne avec le même nom dans `mql`. Son explication va dans `AIDE`, dans `web/static/textes.js`.
+5. Recompilez les robots et redémarrez Cairn.
+
+Les bots déjà créés, y compris ceux en service, prennent la valeur de départ du nouveau réglage. Choisissez-en une qui ne change rien : 0, ou une case décochée.

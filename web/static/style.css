@@ -91,7 +91,7 @@ main:focus{outline:none}
 #alerte>div{background:var(--orange-fond);border-bottom:1px solid var(--trait)}
 #alerte p{max-width:1360px;margin:0 auto;padding:11px 32px;font-weight:500}
 
-/* ---------------- Photo en tête des cinq menus ---------------- */
+/* ---------------- Photo en tête de chaque menu ---------------- */
 
 .bandeau{display:flex;flex-wrap:wrap;gap:18px 32px;align-items:flex-end;justify-content:space-between;min-height:196px;
   margin:-36px calc(50% - 50vw) 30px;padding:40px calc(50vw - 50%) 30px;color:var(--encre);
@@ -99,6 +99,7 @@ main:focus{outline:none}
 .bandeau h1{font-size:38px}
 .bandeau p{margin-top:8px;font-size:17px;max-width:62ch}
 .b-bots{--photo:url(photos/bots.webp);--cadre:50% 60%}
+.b-direct{--photo:url(photos/ciel.webp);--cadre:50% 72%}
 .b-comparer{--photo:url(photos/comparer.webp);--cadre:46% 32%}
 .b-strategies{--photo:url(photos/strategies.webp);--cadre:50% 40%}
 .b-guide{--photo:url(photos/guide.webp);--cadre:76% 34%}
@@ -587,7 +588,7 @@ td.coche input{margin:0}
 .verdict h2{font-size:27px;letter-spacing:-.012em}
 .verdict p{font-size:17px;max-width:84ch}
 .p-test .cartouche{margin:20px 0}
-.p-test .cartouche .sous{font-size:14px;color:var(--encre2);letter-spacing:0;font-weight:400;line-height:1.35;margin-top:3px}
+.cartouche .sous{font-size:14px;color:var(--encre2);letter-spacing:0;font-weight:400;line-height:1.35;margin-top:3px}
 .p-test section h3{margin-bottom:10px}
 .p-test section h3+p{margin-bottom:16px}
 .deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px;align-items:stretch}
@@ -698,7 +699,7 @@ td.coche input{margin:0}
 .rejeu{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;scroll-margin-top:76px}
 .jeu{overflow:hidden}
 .horloge{display:flex;align-items:center;gap:12px 28px;padding:14px 18px;border-bottom:1px solid var(--trait)}
-.horloge p{flex:1;min-width:0}
+.horloge p{flex:1;min-width:0;max-width:none}
 .horloge .etat-court{display:none}
 .horloge b{display:block;font-size:21px;font-weight:500;letter-spacing:-.008em;line-height:1.25;font-variant-numeric:tabular-nums}
 .horloge b::first-letter{text-transform:uppercase}
@@ -759,15 +760,88 @@ td.coche input{margin:0}
 .gestes{flex:1 1 0;min-height:210px;overflow:hidden}
 .gestes ol{display:grid;align-content:start;margin:9px -8px 0}
 .gestes li{padding:0 8px}
-.gestes button{display:grid;width:100%;border:0;background:none;border-top:1px solid var(--trait);padding:7px 0 8px;text-align:left;font-size:14.5px;line-height:1.35}
-.gestes li:first-child button{border-top:0}
-.gestes button b{font-weight:500;font-size:15.5px}
-.gestes button span{color:var(--encre2)}
+.gestes li>*{display:grid;width:100%;border:0;background:none;border-top:1px solid var(--trait);padding:7px 0 8px;text-align:left;font-size:14.5px;line-height:1.35}
+.gestes li:first-child>*{border-top:0}
+.gestes b{font-weight:500;font-size:15.5px}
+.gestes span{color:var(--encre2)}
 .gestes button:hover b{color:var(--bleu);text-decoration:underline;text-underline-offset:3px}
 .gestes .bien b{color:var(--gain-texte)}.gestes .mal b{color:var(--perte-texte)}
 .decisions{margin-top:44px}
 .decisions .seg{margin-bottom:14px}
 .decisions .phrase{white-space:normal;min-width:260px}
+
+/* ---------------- En direct ---------------- */
+
+/* Voyant : un point de couleur et son texte */
+.voyant{display:flex;align-items:center;gap:9px;font-weight:600}
+.voyant i{flex:none;width:11px;height:11px;border-radius:50%;background:var(--bord)}
+.voyant.vert i{background:var(--gain)}.voyant.bleu i{background:var(--bleu)}.voyant.orange i{background:var(--orange)}.voyant.rouge i{background:var(--perte)}
+.horloge .voyant{display:inline-flex;gap:7px;margin-right:6px;color:var(--encre)}
+.horloge .voyant i{width:9px;height:9px}
+
+/* Les trois comptes, dans l'ordre où on les utilise */
+.paliers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);margin-bottom:34px}
+.paliers>li{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:20px 24px 22px}
+.paliers>li+li{border-left:1px solid var(--trait)}
+.paliers .demo,.paliers .reel{box-shadow:inset 0 3px 0 var(--bleu)}
+.paliers p{font-size:15.5px;line-height:1.45}
+.paliers .petit{font-size:14px}
+.paliers .voyant{font-size:16px}
+.paliers>li>a.b,.paliers>li>button{margin-top:auto}
+.paliers dl{display:flex;flex-wrap:wrap;gap:6px 34px;margin-top:3px}
+.paliers dt{font-size:14px;color:var(--encre2)}
+.paliers dd{font-size:25px;font-weight:500;letter-spacing:-.01em;line-height:1.2;font-variant-numeric:tabular-nums}
+.gerer summary{cursor:pointer;font-size:15px;color:var(--bleu)}
+.gerer .rang{margin-top:9px}
+
+/* Relier un compte : une étape ouverte à la fois */
+.liaison{margin-bottom:34px}
+.liaison>p{margin-top:4px}
+.liaison>ol{display:grid;gap:14px;margin-top:20px}
+.liaison>ol>li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;color:var(--encre2)}
+.liaison>ol>li>div{display:grid;gap:12px;justify-items:start;padding-top:2px}
+.liaison .ici{color:var(--encre)}
+.liaison .ici .num{background:var(--bleu);border-color:var(--bleu);color:var(--sur-bleu)}
+.liaison .fait .num{border-color:var(--gain);color:var(--gain-texte)}
+.liaison .ici>div{padding-bottom:10px}
+.liaison pre{margin:0;padding:11px 15px;max-width:100%;overflow-x:auto;background:var(--creux);border:1px solid var(--trait);border-radius:5px;font:500 14.5px/1.5 Consolas,Menlo,monospace;user-select:all}
+.liaison summary{cursor:pointer;color:var(--bleu)}
+.liaison details .f{width:min(280px,100%);margin-top:12px}
+.puces{display:grid;gap:9px;max-width:70ch}
+.puces li{position:relative;padding-left:20px}
+.puces li::before{content:"";position:absolute;left:3px;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--bord)}
+
+.en-service .tete{align-items:center;margin-bottom:14px}
+.b.alarme{border-color:var(--perte);color:var(--perte-texte)}
+.b.alarme:hover{background:var(--perte-fond)}
+.ligne-direct{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(160px,1fr) auto auto;gap:10px 28px;align-items:center;padding:16px 20px}
+.ligne-direct+.ligne-direct{border-top:1px solid var(--trait)}
+.ligne-direct h3 a{color:var(--encre);text-decoration:none}
+.ligne-direct h3 a:hover{color:var(--bleu);text-decoration:underline}
+.ligne-direct h3+p{margin-top:3px}
+.ligne-direct .dit{font-weight:500;line-height:1.35}
+.ligne-direct .eteint{color:var(--encre2)}
+.ligne-direct dl{display:grid;grid-template-columns:112px 84px 96px;gap:14px}
+.ligne-direct dt{font-size:13.5px;color:var(--encre2)}
+.ligne-direct dd{font-weight:500;font-variant-numeric:tabular-nums}
+.ligne-direct .actions{flex-wrap:nowrap;gap:4px}
+.finis,.reglages-service{margin-top:20px}
+.finis summary,.reglages-service summary{padding:15px 20px;font-weight:600;cursor:pointer}
+.finis summary:hover,.reglages-service summary:hover{color:var(--bleu)}
+.finis .scroll{padding:0 20px 12px}
+.finis .qui{white-space:normal;overflow-wrap:anywhere;width:100%}
+.finis small{display:block}
+.reglages-service>div{display:grid;gap:14px;justify-items:start;padding:0 20px 20px}
+.reglages-service .definitions{width:100%}
+.reglages-service .definitions>div{padding:11px 0}
+.pied-jeu{max-width:none;padding:6px 18px 16px}
+.bilan-direct{margin-top:40px}
+.bilan-direct .cartouche{margin:14px 0 12px}
+.bilan-direct .petit{max-width:96ch}
+[data-z=avis]>*{margin-bottom:16px}
+.choix-arret{gap:14px}
+.mise-en-service legend{margin-bottom:7px}
+.mise-en-service .seg input:disabled+span{border-color:var(--trait);color:var(--encre2)}
 
 /* ---------------- Guide ---------------- */
 
@@ -844,6 +918,8 @@ td.coche input{margin:0}
   .bot{grid-template-columns:120px minmax(0,1fr) auto}
   .bot .chiffres{grid-column:2/-1;grid-row:2;justify-content:flex-start}
   .bot .actions{grid-column:3;grid-row:1}
+  .ligne-direct{grid-template-columns:minmax(0,1fr) auto}
+  .ligne-direct dl{grid-row:2;grid-column:2}
 }
 @media (max-width:1100px){
   .editeur{display:flex;flex-direction:column;align-items:stretch;gap:20px}
@@ -885,7 +961,11 @@ td.coche input{margin:0}
   .bandeau{min-height:150px;margin-top:-22px;margin-bottom:22px;padding-top:28px;padding-bottom:20px}
   .bandeau h1{font-size:30px}.bandeau p{font-size:16px}
   .entree{padding:28px 20px 48px}
-  .deux,.parcours{grid-template-columns:minmax(0,1fr)}
+  .deux,.parcours,.paliers{grid-template-columns:minmax(0,1fr)}
+  .paliers>li{padding:16px 18px 18px}
+  .paliers>li+li{border-left:0;border-top:1px solid var(--trait)}
+  .ligne-direct{grid-template-columns:minmax(0,1fr);padding:16px}
+  .ligne-direct dl{grid-row:auto;grid-column:1;grid-template-columns:repeat(3,auto);justify-content:start;gap:22px}
   .strategies{grid-template-columns:1fr 1fr}
   .bot{grid-template-columns:minmax(0,1fr) auto;gap:10px 14px;padding:16px}
   .bot .dessin{display:none}
@@ -942,6 +1022,14 @@ td.coche input{margin:0}
   .changements td:first-child small{display:inline;margin-left:8px}
   .changements td[data-l]::before{content:attr(data-l);display:block;font-size:13px;color:var(--encre2)}
   .guide article{font-size:16px}
+  /* Chaque décision d'un bot aussi : la date, le sens et le résultat, puis la phrase */
+  .decisions thead{display:none}
+  .decisions table,.decisions tbody{display:block}
+  .decisions tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 12px;padding:11px 0;border-bottom:1px solid var(--trait)}
+  .decisions tr:last-child{border-bottom:0}
+  .decisions td,.decisions td.n{border:0;padding:0}
+  .decisions .phrase{grid-column:1/-1;grid-row:2;min-width:0}
+  .decisions td.n{grid-column:3;grid-row:1}
 }
 
 @media print{

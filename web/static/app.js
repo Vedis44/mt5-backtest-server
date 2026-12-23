@@ -1,16 +1,18 @@
 /* Point d'entrée : démarrage, navigation, enregistrement et actions des boutons.
-   Les pages elles-mêmes sont dans pages.js, editeur.js, lancement.js, resultats.js et rejeu.js.
+   Les pages elles-mêmes sont dans pages.js, editeur.js, lancement.js, resultats.js, rejeu.js, direct.js et suivi.js.
 
    Un bouton porte data-a="nom de l'action" : elle est décrite dans ACTIONS.
    Un formulaire porte data-f="nom" : il est traité dans FORMULAIRES. */
 
-import {$, $$, api, centrer, copier, dire, esc, fenetre, icone, memoire, nb, pluriel, remplir, session, signe, typo} from "./outils.js";
+import {$, $$, api, centrer, copier, dire, esc, fenetre, icone, memoire, nb, pluriel, remplir, session, signe, txt, typo} from "./outils.js";
 import {A, bot, enCours, testsDe} from "./donnees.js";
 import {adapterStop, basculerAvances, basculerExplication, pageEditeur, rafraichir, reglerSens, reglerVue, survoler, vueComplete} from "./editeur.js";
 import {choisirPeriode, formulaireTest, lireTest, suivreTest} from "./lancement.js";
 import {basculerVariantes, choisirMesure, cocher, dessiner, filtrer, ouvrirTrade, pageComparer, pageTest, pageTests, toutMontrer, trier} from "./resultats.js";
 import {chercherBots, chercherMots, choisirSchema, definir, fenetreCompte, fenetreSupprimer, fermerBulle, images, lienInvitation, pageAcces, pageAccueil, pageConnexion, pageGuide, pageInvitation, pageNouveau, pageSetup, pageStrategie, pageStrategies, reglerOrdre, texteIdee} from "./pages.js";
 import {enClair} from "./conseils.js";
+import {ACTIONS_DIRECT, FORMULAIRES_DIRECT, monterDirect, ouvrirService, pageDirect, suivreService} from "./direct.js";
+import {monterSuivi, pageSuivi} from "./suivi.js";
 import {montrer, simplifier} from "./surprise.js";
 
 const contenu = $("#contenu"), dialogue = $("#fenetre"), bulle = $("#bulle");
@@ -19,11 +21,11 @@ const aller = lien => { if (location.hash === lien) return afficher(); location.
 
 /* ---------------- Barre de navigation ---------------- */
 
-const RUBRIQUES = [["", "Bots", "bots"], ["comparer", "Comparer", "comparer"], ["strategies", "Stratégies", "strategies"], ["guide", "Guide", "guide"], ["acces", "Accès", "acces"]];
-const RUBRIQUE_DE = {comparer: "comparer", strategies: "strategies", strategie: "strategies", setup: "strategies", guide: "guide", acces: "acces"};
+const RUBRIQUES = [["", "Bots", "bots"], ["direct", "En direct", "direct"], ["comparer", "Comparer", "comparer"], ["strategies", "Stratégies", "strategies"], ["guide", "Guide", "guide"], ["acces", "Accès", "acces"]];
+const RUBRIQUE_DE = {direct: "direct", comparer: "comparer", strategies: "strategies", strategie: "strategies", setup: "strategies", guide: "guide", acces: "acces"};
 
 function dessinerBarre() {
-  const l = RUBRIQUES.filter(([r]) => r !== "acces" || A.etat.admin);
+  const l = RUBRIQUES.filter(([r]) => r === "acces" ? A.etat.admin : r !== "direct" || A.etat.direct);
   $("#barre").innerHTML = `<div><a class="marque" href="#/"><img src="/static/icone.svg" alt="">${esc(A.atelier.nom)}</a>
     <nav aria-label="Rubriques">${l.map(([r, n]) => `<a href="#/${r}">${n}</a>`).join("")}</nav>
     <div class="outils"><a class="file" id="file" hidden></a><button class="b carre lien" data-a="theme" aria-label="Changer de thème, clair ou sombre" title="Thème clair ou sombre">${icone("theme")}</button><button class="b carre lien" data-a="compte" aria-label="Votre compte" title="Votre compte">${icone("compte")}</button></div></div>`;
@@ -37,7 +39,8 @@ function bandeau() {
   f.hidden = !l.length;
   if (l.length) { f.href = `#/bot/${l[l.length - 1].bot}/tests`; f.innerHTML = `<span class="tourne"></span><span><b>${l.length}</b> ${l.length > 1 ? "tests en cours" : "test en cours"}</span>`; }
   const m = {absent: "Le robot n'est pas encore compilé sur le serveur : lancez scripts\\Compiler-Robots.ps1.", ancien: "Le robot a changé depuis sa dernière compilation : lancez scripts\\Compiler-Robots.ps1 sur le serveur."}[A.etat.robot] || A.etat.message;
-  $("#alerte").innerHTML = m ? `<div><p>${typo(esc(m).replace(/&#39;/g, "'"))}</p></div>` : "";
+  const n = A.etat.direct?.perdus, perdus = n ? `${n > 1 ? `${n} bots en service ne sont plus suivis` : "Un bot en service n'est plus suivi"}. <a href="#/direct">Voir pourquoi</a>` : "";
+  $("#alerte").innerHTML = [perdus, m && txt(m)].filter(Boolean).map(x => `<div><p>${typo(x)}</p></div>`).join("");
 }
 
 /* ---------------- Affichage d'une page ---------------- */
@@ -54,6 +57,11 @@ async function lirePage() {
     // Un résultat terminé ne change plus : inutile de le redemander à chaque onglet
     if (!(A.test?.id === id && A.test.resume)) A.test = await api("GET", "/api/tests/" + encodeURIComponent(id)).catch(() => null);
     return A.test && bot(A.test.bot) ? pageTest(A.test, suite, adresse()[3]) : `<div class="feuille vide"><h1>Ce test n'existe plus</h1><a class="b" href="#/">Revenir aux bots</a></div>`;
+  }
+  if (rubrique === "direct" && A.etat.direct) {
+    if (!id) return pageDirect(await api("GET", "/api/direct"));
+    const s = await api("GET", "/api/services/" + encodeURIComponent(id)).catch(() => null);
+    return s ? pageSuivi(s) : `<div class="feuille vide"><h1>Ce bot n'est plus dans la liste</h1><a class="b" href="#/direct">Revenir au direct</a></div>`;
   }
   if (rubrique === "acces" && A.etat.admin) return pageAcces(await api("GET", "/api/acces"));
   return {nouveau: pageNouveau, comparer: pageComparer, strategies: pageStrategies, setups: pageStrategies, strategie: () => pageStrategie(id), setup: () => pageSetup(id, suite), guide: () => pageGuide(id)}[rubrique]?.() ?? pageAccueil();
@@ -76,6 +84,8 @@ async function afficher(garder) {
   if (!rubrique) chercherBots();
   $$(".lancer", contenu).forEach(f => suivreTest(f));
   dessiner(contenu).catch(e => dire(e.message, true));
+  monterDirect(contenu);
+  monterSuivi(contenu);
   if (rubrique === "setup" && id !== "nouveau") images(id).catch(e => dire(e.message, true));
   if (garder) return;
   // Nouvelle page : on repart du haut, ou de l'endroit demandé
@@ -105,8 +115,8 @@ async function actualiser(premier) {
     if (!avant) dessinerBarre();
     bandeau();
     annoncerFins(avant);
-    // On ne touche pas à une page où vous êtes en train d'écrire
-    const [rubrique, , suite] = adresse(), ecrit = rubrique === "setup" || rubrique === "acces" || rubrique === "bot" && suite !== "tests" || dialogue.open || !bulle.hidden || contenu.contains(document.activeElement?.closest("input:not([type=radio],[type=checkbox]), select"));
+    // On ne touche pas à une page où vous êtes en train d'écrire, ni à celles du direct, qui s'actualisent seules
+    const [rubrique, , suite] = adresse(), ecrit = ["setup", "acces", "direct"].includes(rubrique) || rubrique === "bot" && suite !== "tests" || dialogue.open || !bulle.hidden || contenu.contains(document.activeElement?.closest("input:not([type=radio],[type=checkbox]), select"));
     if (premier || !avant) await afficher();
     else if (!ecrit) await afficher(true);
     else if (A.brouillon) { const n = testsDe(A.brouillon.id).length, l = $('.onglets a[href$="/tests"]'); if (l) l.textContent = n ? `Résultats (${n})` : "Résultats"; }
@@ -231,7 +241,7 @@ const ACTIONS = {
   async tester(id, el) {
     if (!await pretATester()) return;
     const f = $(`.lancer[data-id="${id}"]`, contenu);
-    if (f) { f.scrollIntoView({block: "center"}); $("button.p", f).focus({preventScroll: true}); return; }
+    if (f) { if (dialogue.open) dialogue.close(); f.scrollIntoView({block: "center"}); $("button.p", f).focus({preventScroll: true}); return; }
     ouvrirTest(bot(id));
   },
   varier(id) { const t = A.etat.tests.find(x => x.id === id); ouvrirTest(bot(t.bot), {config: t.config, varie: "risque", valeurs: [.5, 1, 2, 3, 5]}); },
@@ -249,6 +259,10 @@ const ACTIONS = {
     await api("PUT", "/api/bots/" + b.id, {nom: b.nom, params: t.params});
     await actualiser(); aller("#/bot/" + b.id); dire("Le bot utilise maintenant les réglages de ce test.");
   },
+  /* En direct : la suite est dans direct.js */
+  async service(id) { if (await pretATester()) await ouvrirService(id); },
+  ...ACTIONS_DIRECT,
+
   toustrades() { toutMontrer(); return afficher(true); },
   trade: i => ouvrirTrade(+i),
   imprimer: () => print(),
@@ -326,6 +340,7 @@ const FORMULAIRES = {
     dire(c.etat === "envoye" ? "Stratégie envoyée." : "Enregistré.");
     aller(c.etat === "brouillon" ? "#/setup/" + (r.id || f.dataset.id) : "#/strategies");
   },
+  ...FORMULAIRES_DIRECT,
 };
 
 document.addEventListener("submit", async ev => {
@@ -360,6 +375,7 @@ let modifie = false;     // description de stratégie écrite mais pas encore en
 document.addEventListener("input", ev => {
   const el = ev.target, d = el.dataset;
   if (el.closest(".lancer")) return suivreTest(el.closest(".lancer"), el);
+  if (el.closest(".mise-en-service")) return suivreService(el.closest(".mise-en-service"), el);
   if (el.closest(".decrire")) { if (el.type === "file") joindre(el); else modifie = true; return; }
 
   // Choix d'affichage
@@ -437,6 +453,7 @@ function deconnecter() {
   document.title = A.atelier.nom;
   $("#u").focus();
 }
+addEventListener("service", () => actualiser());          // un bot vient d'être mis en service, arrêté ou retiré : direct.js
 session.perdue = () => { if (!$("[data-f=connexion]")) deconnecter(); };
 
 async function ouvrir() {

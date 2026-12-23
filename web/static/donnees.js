@@ -79,6 +79,17 @@ export const aMoi = x => A.etat.admin || x.auteur === A.etat.nom;
 export const enCours = t => t.etat === "attente" || t.etat === "cours";
 export const ETATS = {attente: "En attente", cours: "En cours", echec: "Échec", annule: "Annulé"};
 
+/* Dernier test terminé avec exactement ces réglages, sur la période de réglage si possible : sans lui, pas de mise en service */
+export const memesReglages = (p, q) => Object.keys({...p, ...q}).every(k => p[k] === q[k]);
+export function testActuel(b, params = b.params) {
+  const l = testsDe(b.id).filter(t => t.etat === "termine" && memesReglages(t.params, params));
+  return l.find(t => t.role === "reglage") || l[0];
+}
+/* Le bot est-il en service en ce moment, sur un compte démo ou réel ? A.etat.direct n'existe que dans Cairn MT5. */
+export const enService = id => A.etat.direct?.services.find(s => s.bot === id);
+/* Prochain pas d'un bot bien testé, sous la forme attendue par suites(), conseils.js */
+export const versDirect = b => { const s = enService(b.id); return s ? [null, "#/direct/" + s.id, "Le voir agir en direct"] : ["service", b.id, "Mettre en service"]; };
+
 /* Dernier test terminé d'un bot, sur son propre marché, avec ses réglages */
 export const dernierTest = b => testsDe(b.id).find(t => t.etat === "termine" && t.role === "reglage" && t.config.symbole === b.params.symbole);
 /* Test du même lancement sur la période gardée de côté, et l'inverse */

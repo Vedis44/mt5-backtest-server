@@ -1,4 +1,4 @@
-/* Le graphique du rejeu : les bougies autour du moment lu, avec les ordres et les trades du bot.
+/* Le graphique du rejeu et du direct : les bougies autour du moment lu, avec les ordres et les trades du bot.
 
    Les formes sont créées une seule fois ; ensuite, seul leur tracé change. C'est ce qui permet
    de lire des dizaines de bougies par seconde. Toutes les bougies d'une même couleur font un seul tracé. */
@@ -35,8 +35,8 @@ function temps(bougies, minutes, l) {
   return t.filter(([k], i) => !i || (k - t[i - 1][0]) * l > 60);
 }
 
-/* c : numéro de chaque colonne d'une bougie ; volets : [{k, nom, seuils}] ; prix : x → texte */
-export function creerScene(zone, {c, minutes, volets, prix}) {
+/* c : numéro de chaque colonne d'une bougie ; volets : [{k, nom, seuils}] ; prix : x → texte ; depart : ce qu'on écrit là où le bot commence */
+export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du test"}) {
   zone.innerHTML = `<svg class="plan scene" role="img" tabindex="-1">
     <defs><clipPath id="cadre-scene"><rect x="0" y="0"/></clipPath></defs>
     <g data-s="fond"></g>
@@ -76,7 +76,7 @@ export function creerScene(zone, {c, minutes, volets, prix}) {
       poser(s.fond, (avant > 0 ? `<rect class="scene-avant" x="${gauche}" y="0" width="${f(Math.min(X(avant) - l / 2, fin) - gauche)}" height="${bas}"/>` : "")
         + graduations(mini, maxi, bas < 300 ? 4 : 6).map(x => `<path class="g-ligne" d="M${gauche} ${f(Y(x))}H${fin}"/>${gauche ? `<text x="${gauche - 8}" y="${f(Y(x) + 4)}" text-anchor="end">${prix(x)}</text>` : ""}`).join("")
         + dates.map(([k, t]) => `<path class="g-ligne" d="M${f(X(k))} 0V${H - 24}"/>${X(k) < fin - 22 && X(k) > gauche + 18 ? `<text x="${f(X(k))}" y="${H - 7}" text-anchor="middle">${t}</text>` : ""}`).join("")
-        + (avant > 0 && avant < n ? `<path class="l-duree" d="M${f(X(avant) - l / 2)} 0V${bas}"/><text class="t-note halo" x="${f(X(avant) - l / 2 + 6)}" y="${bas - 8}">Début du test</text>` : ""));
+        + (avant > 0 && avant < n ? `<path class="l-duree" d="M${f(X(avant) - l / 2)} 0V${bas}"/><text class="t-note halo" x="${f(X(avant) - l / 2 + 6)}" y="${bas - 8}">${depart}</text>` : ""));
 
       /* Bougies : mèches et corps, creux à la hausse, pleins à la baisse */
       const w = Math.max(1, l * .64), traits = ["", ""], corps = ["", ""];

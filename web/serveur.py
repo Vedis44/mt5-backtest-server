@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-Cairn MT5 : page web pour créer des bots et les tester dans MetaTrader 5 (backtest uniquement).
+Cairn MT5 : page web pour créer des bots, les tester dans MetaTrader 5 et les faire tourner sur un compte démo.
 
 Lancement sur la VM, depuis le dossier web :
     .\.venv\Scripts\python.exe serveur.py
@@ -8,7 +8,8 @@ Lancement sur la VM, depuis le dossier web :
 Avant le premier lancement, créez votre accès :
     .\.venv\Scripts\python.exe utilisateurs.py ajouter votre-nom
 
-Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), MT5_PATH (C:\MT5).
+Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), MT5_PATH (C:\MT5, pour les backtests),
+MT5_DEMO (C:\MT5-demo, pour le compte démo).
 """
 
 import itertools
@@ -24,6 +25,7 @@ from flask import Flask, Response, abort, g, jsonify, request, send_from_directo
 
 import analyse
 import base
+import direct
 import etude
 import moteur
 import reglages
@@ -85,6 +87,11 @@ def entetes(reponse):
 @app.errorhandler(reglages.ReglageInvalide)
 def reglage_invalide(e):
     return jsonify(erreur=str(e)), 400
+
+
+@app.errorhandler(direct.Refus)
+def direct_refuse(e):
+    return jsonify(erreur=str(e)), 409
 
 
 def ouvrir_session(nom):
@@ -221,7 +228,7 @@ def definition():
 @app.get("/api/etat")
 def etat():
     return jsonify(nom=g.nom, admin=g.admin, surprise=surprise.empreinte(), bots=base.bots(), tests=base.tests(), idees=base.idees(), message=moteur.etat["message"],
-                   robot=moteur.etat_robot())
+                   robot=moteur.etat_robot(), direct=direct.bref())
 
 
 @app.post("/api/bots")
@@ -243,6 +250,8 @@ def supprimer_bot(ident):
     tests = [t for t in base.tests() if t["bot"] == ident]
     if any(t["etat"] in ("attente", "cours") for t in tests):
         return jsonify(erreur="Ce bot a des tests en cours : annulez-les d'abord."), 409
+    if any(s["bot"] == ident for s in base.services(en_cours=True)):
+        return jsonify(erreur="Ce bot est en service : arrêtez-le d'abord."), 409
     base.supprimer_bot(ident)
     for t in tests:
         moteur.effacer_fichiers(t["id"])
@@ -411,6 +420,68 @@ def supprimer_test(ident):
 
 
 # ---------------------------------------------------------------------------
+# Comptes en direct : voir direct.py
+# ---------------------------------------------------------------------------
+
+def service_ou_404(ident):
+    return base.service(ident) or abort(404)
+
+
+def service_modifiable(ident):
+    s = service_ou_404(ident)
+    if s["auteur"] != g.nom and not g.admin:
+        abort(403)
+    return s
+
+
+@app.get("/api/direct")
+def en_direct():
+    return jsonify(direct.liste())
+
+
+@app.post("/api/direct/<nom>")
+def commander_compte(nom):
+    reserve_admin()
+    direct.commander(nom, corps(), g.nom)
+    return jsonify(ok=True)
+
+
+@app.get("/api/direct/<nom>/symboles")
+def symboles_du_courtier(nom):
+    return jsonify(direct.compte(nom).symboles())
+
+
+@app.post("/api/direct/<nom>/arret")
+def tout_fermer(nom):
+    """Arrêt d'urgence, ouvert à tous : il ne fait que fermer les trades des bots et les arrêter."""
+    direct.fermer_tout(nom)
+    return jsonify(ok=True)
+
+
+@app.post("/api/bots/<ident>/service")
+def mettre_en_service(ident):
+    b, d = bot_modifiable(ident), corps()
+    return jsonify(id=direct.mettre_en_service(str(d.get("compte")), b, str(d.get("symbole", "")).strip(), g.nom))
+
+
+@app.get("/api/services/<ident>")
+def suivre_service(ident):
+    return jsonify(direct.suivre(service_ou_404(ident), request.args.get("depuis", 0, int), request.args.get("evenements", 0, int)))
+
+
+@app.put("/api/services/<ident>")
+def demander_au_service(ident):
+    direct.demander(service_modifiable(ident), str(corps().get("consigne")))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/services/<ident>")
+def supprimer_service(ident):
+    direct.supprimer(service_modifiable(ident))
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
 # Stratégies décrites par les utilisateurs, à programmer ensuite dans le robot
 # ---------------------------------------------------------------------------
 
@@ -544,5 +615,6 @@ if __name__ == "__main__":
         raise SystemExit("Aucun accès créé. Lancez d'abord : python utilisateurs.py ajouter votre-nom")
     adresse, port = os.getenv("WEB_ADRESSE", "127.0.0.1"), int(os.getenv("WEB_PORT", "8080"))
     moteur.demarrer()
+    direct.demarrer()
     print(f"Cairn : http://{adresse}:{port}  (Ctrl+C pour arrêter)")
     serve(app, host=adresse, port=port, threads=6)

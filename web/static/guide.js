@@ -1,4 +1,5 @@
 /* Le guide et le lexique. Pour ajouter un mot : une ligne dans LEXIQUE. Pour corriger une page : changez GUIDE.
+   pour: "mt5" ou "kraken" réserve une page ou un bloc à une seule version.
    Mise en forme : **gras**, [[mot|libellé]], et un paragraphe par ligne. */
 
 /* ---------------- Lexique ----------------
@@ -17,6 +18,7 @@ export const LEXIQUE = {
   comptant: ["Comptant", "Acheter réellement la cryptomonnaie avec l'argent qu'on a, sans emprunt. On ne peut donc gagner que si le prix monte. En anglais : spot."],
   cote: ["Vérification", "Dernière partie de la période, gardée de côté. Le bot y passe un second test avec les mêmes réglages. S'il y gagne aussi, sa stratégie a plus de chances de tenir."],
   courtier: ["Courtier", "Société qui transmet les ordres au marché. Elle se paie sur l'écart entre le prix d'achat et le prix de vente, ou par une commission."],
+  demo: ["Compte démo", "Compte ouvert chez un courtier avec de l'argent fictif. Les prix y sont ceux du moment : on regarde un bot agir sans rien risquer."],
   depot: ["Dépôt", "Capital fictif au début du test. Il sert à calculer la taille des positions et les pourcentages."],
   ema: ["Moyenne exponentielle", "Moyenne mobile où les bougies récentes comptent davantage. Elle réagit plus vite qu'une moyenne simple. Son sigle est EMA."],
   englobante: ["Englobante", "Bougie qui efface tout le corps de la précédente en repartant dans l'autre sens. Beaucoup de traders y voient un retournement."],
@@ -45,17 +47,20 @@ export const LEXIQUE = {
   position: ["Position", "Ce que le bot détient sur le marché entre l'entrée et la sortie. Ici, une seule à la fois."],
   ratio: ["Rapport gain-risque", "Distance de l'objectif divisée par distance du stop. À 2, le bot vise un gain deux fois plus grand que sa perte."],
   rebond: ["Rebond", "Le prix touche un niveau ou une moyenne, puis repart dans l'autre sens."],
+  reel: ["Compte réel", "Compte ouvert chez un courtier avec votre argent. Chaque gain et chaque perte comptent pour de vrai."],
   repli: ["Repli", "Petit retour en arrière dans un mouvement qui continue. Entrer sur un repli donne un meilleur prix que courir après la hausse."],
   reussite: ["Trades gagnants", "Part des trades qui finissent en gain. Seul, ce chiffre ne dit rien : avec un objectif trois fois plus loin que le stop, 30 % suffisent."],
   risque: ["Risque par trade", "Argent perdu si le stop est touché, en pourcentage du solde."],
   rsi: ["RSI", "Indicateur de 0 à 100 qui mesure la vitesse du mouvement. Sous 30, le prix a baissé vite ; au-dessus de 70, il a monté vite."],
   saut: ["Saut de prix", "Le prix passe d'un coup à un autre, sans rien entre les deux, par exemple après un week-end. Le stop est alors exécuté au premier prix disponible, parfois bien plus loin que prévu."],
   serie: ["Pertes de suite", "Même un bon bot enchaîne parfois dix pertes. Le risque par trade doit être choisi en pensant à ces séries."],
+  service: ["En service", "Un bot en service agit en ce moment sur un compte MetaTrader, avec les réglages qu'il avait à sa mise en service."],
   solde: ["Solde et capital", "Le solde ne compte que les trades fermés. Le capital ajoute le gain ou la perte du trade en cours."],
   spread: ["Écart achat-vente", "Différence entre le prix d'achat et le prix de vente. Chaque trade commence donc avec une petite perte. En anglais : spread."],
   stop: ["Stop", "Ordre qui ferme le trade quand le prix va trop loin dans le mauvais sens. Il fixe la perte prévue. En anglais : stop loss."],
   suiveur: ["Stop suiveur", "Stop qui avance avec le prix et ne recule jamais. En anglais : trailing stop."],
   surajustement: ["Surajustement", "Des réglages si bien choisis sur le passé qu'ils ne valent plus rien ensuite. Plus on essaie de combinaisons, plus on risque d'en garder une bonne par hasard."],
+  symbole: ["Symbole", "Nom d'un marché chez un courtier, par exemple EURUSD. Certains courtiers y ajoutent quelques lettres, comme « EURUSD.r »."],
   tendance: ["Tendance", "Direction générale du marché. Ici, elle est à la hausse quand la moyenne rapide est au-dessus de la lente."],
   testreel: ["Prix réels", "Mode de test où MetaTrader rejoue chaque prix enregistré par le courtier. Plus lent, il vérifie un bot déjà prometteur."],
   trade: ["Trade", "Un aller-retour complet : une entrée, puis une sortie."],
@@ -66,7 +71,7 @@ export const LEXIQUE = {
   zone: ["Offre et demande", "Zone de prix d'où est parti un fort mouvement. La stratégie suppose que le prix y réagira encore. En anglais : supply and demand."],
 };
 /* Mots réservés à une seule version, MT5 ou Kraken */
-export const SEULEMENT = {mt5: ["courtier", "forex", "levier", "lot", "marge", "pip", "spread", "testreel", "vente"], kraken: ["comptant", "maker", "utc"]};
+export const SEULEMENT = {mt5: ["courtier", "demo", "forex", "levier", "lot", "marge", "pip", "reel", "service", "spread", "symbole", "testreel", "vente"], kraken: ["comptant", "maker", "utc"]};
 
 /* ---------------- Pages du guide ----------------
    Chaque page : titre, puis des blocs. {t: titre, p: paragraphes, figure: nom du dessin, liste: [[titre, texte]]} */
@@ -77,7 +82,9 @@ export const GUIDE = {
     blocs: [
       {p: ["Cairn fabrique des [[bot|bots]] de trading et les essaie sur les prix passés. Vous ne programmez rien : vous choisissez une stratégie, vous la réglez, et Cairn fait le reste."]},
       {parcours: 1},
-      {t: "Ce que Cairn ne fait pas", p: ["Il n'achète et ne vend rien pour de vrai. Aucun compte réel n'est relié, aucun euro n'est engagé.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."]},
+      {pour: "mt5", t: "Puis le direct", p: ["Un bot bien testé peut ensuite agir aux prix du moment, sur un [[demo|compte démo]] : l'argent y est fictif, le marché est le vrai. La page « Suivre en direct » de ce guide explique comment."]},
+      {t: "Ce que Cairn ne fait pas", p: {mt5: ["Il n'engage pas d'argent réel tout seul. Le compte réel reste fermé tant que son numéro n'a pas été autorisé sur la VM.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."],
+                                          kraken: ["Il n'achète et ne vend rien pour de vrai. Aucun compte réel n'est relié, aucun euro n'est engagé.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."]}},
       {t: "Pourquoi ce nom", p: ["Un cairn est un tas de pierres qui marque le chemin en montagne. Ici, chaque contrôle est une pierre : assez de trades, un gain qui dépasse nettement les pertes, une baisse supportable, une vérification réussie. Une seule ne prouve rien. Ensemble, elles montrent le chemin."]},
       {t: "Votre travail est gardé", p: ["Les réglages s'enregistrent tout seuls. Les tests tournent sur le serveur : vous pouvez fermer la page et revenir plus tard.", "Chacun voit les bots des autres, mais ne modifie que les siens. Pour partir du bot de quelqu'un, dupliquez-le."]},
     ],
@@ -128,6 +135,20 @@ export const GUIDE = {
       {t: "Quand il n'y a aucun trade", p: ["Cairn vous dit pourquoi : conditions jamais réunies, stop toujours trop loin, position trop petite pour le dépôt, ou ordres jamais touchés. C'est le meilleur endroit pour savoir quoi changer."]},
     ],
   },
+  direct: {
+    pour: "mt5", n: "Suivre en direct", titre: "Voir un bot agir aux prix du moment",
+    blocs: [
+      {p: ["Un test rejoue le passé. En direct, le bot agit maintenant, sur un compte MetaTrader, sans connaître la suite. C'est la dernière étape avant de se faire une opinion."]},
+      {t: "Trois comptes, dans l'ordre", liste: [["Backtest", "Des années de prix passés en quelques minutes. C'est là qu'on règle un bot."], ["[[demo|Démo]]", "Les prix du moment, avec de l'argent fictif. On y vérifie que le bot garde le même comportement que pendant son test : mêmes entrées, même rythme, mêmes pertes."], ["[[reel|Réel]]", "Les prix du moment, avec du vrai argent. Ce compte est fermé au départ. Il s'ouvre par une commande sur la VM, avec le numéro du compte à autoriser."]]},
+      {t: "Relier un compte", p: ["Chaque compte a son propre MetaTrader sur la VM. On s'y connecte une seule fois, dans MetaTrader : Cairn ne voit jamais le mot de passe. La page « En direct » guide un administrateur étape par étape.", "Une fois le compte relié, les bots n'agissent que sur celui-là. Si MetaTrader passe sur un autre compte, ils s'arrêtent d'eux-mêmes."]},
+      {t: "Mettre un bot en service", p: ["Seul un bot testé avec ses réglages actuels peut être mis en service. Ses réglages sont copiés à ce moment-là : vous pouvez ensuite le modifier sans toucher à ce qui tourne.", "Plusieurs bots peuvent agir en même temps, chacun avec ses propres trades. Le risque et les limites de perte se calculent sur le compte entier : une grosse perte de l'un peut donc arrêter les autres."]},
+      {t: "Lire la page d'un bot", liste: [["Le graphique", "Les mêmes signes que dans « Rejouer » : point, croix, triangle et rond. La dernière bougie bouge encore. Le bot attend qu'elle se ferme pour décider."], ["L'heure", "Celle du courtier, souvent une heure de plus qu'à Paris. Les horaires réglés dans le bot suivent cette heure-là."], ["Les décisions", "Chaque signal, pris ou laissé de côté, avec sa raison."], ["Le rythme attendu", "Sous le graphique, Cairn rappelle à quelle fréquence le bot prenait un trade pendant son test. Plusieurs jours sans rien sont souvent normaux."]]},
+      {t: "Arrêter un bot", liste: [["Mettre en pause", "Plus aucune nouvelle entrée. Un ordre en attente est retiré. Un trade ouvert continue avec son stop et son objectif."], ["Arrêter après le trade en cours", "Même chose, puis le bot quitte le service."], ["Arrêter tout de suite", "Le trade est fermé au prix du moment."], ["Tout fermer", "Tous les bots du compte ferment leurs trades et s'arrêtent. Toute personne qui a un accès peut le faire."]]},
+      {t: "Si quelque chose s'arrête", liste: [["La page", "Rien ne change : le bot agit sur le serveur, pas dans votre navigateur."], ["MetaTrader", "Cairn le rouvre, et chaque bot reprend où il en était."], ["La VM ou la connexion", "Le bot ne décide plus rien. Les stops et les objectifs déjà placés restent actifs chez le courtier. La VM doit donc rester allumée du dimanche soir au vendredi soir."]]},
+      {t: "Pourquoi le direct s'écarte un peu du test", p: ["L'écart du courtier change d'un instant à l'autre, et un ordre met un moment à partir. Le prix obtenu n'est donc jamais exactement celui du test. Comparez le rythme et les pourcentages sur plusieurs dizaines de trades, pas trade par trade.", "Un retrait d'argent ressemble à une perte pour les limites du bot. Après un retrait, arrêtez vos bots, puis remettez-les en service."]},
+      {t: "Sur votre téléphone", p: ["L'application MetaTrader 5 affiche aussi le compte. Connectez-vous-y avec le mot de passe investisseur : il permet de regarder, pas de trader."]},
+    ],
+  },
   pieges: {
     n: "Pièges à éviter", titre: "Les pièges du backtest",
     blocs: [
@@ -152,7 +173,7 @@ export const GUIDE = {
       ["Combien de temps dure un test ?", {mt5: "Cela dépend de la période, de la durée des bougies et de la précision. MetaTrader fait un test à la fois, les autres attendent leur tour. Vous pouvez fermer la page.", kraken: "Cela dépend de la période et de la durée des bougies. Cairn fait un test à la fois, les autres attendent leur tour. Vous pouvez fermer la page."}],
       ["Que veut dire « risque » dans le schéma ?", "C'est la distance entre l'entrée et le stop, donc la perte prévue. L'objectif se compte en nombre de fois cette distance."],
       ["Ma stratégie n'est pas dans la liste. Que faire ?", "Essayez d'abord la « Stratégie personnelle », qui réunit sept conditions au choix. Si elle ne suffit pas, décrivez votre règle dans la page Stratégies : elle pourra être ajoutée au robot."],
-      ["Puis-je abîmer quelque chose ?", "Non. Aucun ordre réel ne part d'ici. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests."],
+      ["Puis-je abîmer quelque chose ?", {mt5: "Non. Un test n'envoie aucun ordre. Seul un bot mis en service agit, sur le compte que vous avez choisi. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests.", kraken: "Non. Aucun ordre réel ne part d'ici. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests."}],
       ["Pourquoi deux tests identiques donnent-ils le même résultat ?", "C'est voulu : mêmes prix, mêmes règles, même résultat. Vous pouvez donc comparer deux réglages sans que le hasard s'en mêle."],
     ]}],
   },

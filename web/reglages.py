@@ -4,8 +4,8 @@ Réglages des bots : lecture de reglages.json, vérification et traduction pour 
 
 reglages.json est la source unique : la page web y lit les champs à afficher,
 et ce module s'en sert pour contrôler ce que la page envoie.
-Pour ajouter un réglage : une ligne dans reglages.json (avec "mql", le nom du
-paramètre du robot) et le paramètre « input » correspondant dans BotModulaire.mq5.
+Pour ajouter un réglage : une ligne dans reglages.json (avec "mql", son nom dans
+le robot), puis trois fichiers du robot. Les étapes sont à la fin de docs/cairn.md.
 
 Types : n = nombre, c = case à cocher, l = choix dans une liste, s = symbole.
 Options : si = actif seulement si cette case est cochée, off = valeur envoyée au

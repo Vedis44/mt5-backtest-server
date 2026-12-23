@@ -10,14 +10,17 @@ export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => SPECIAUX[c]);
 export const txt = s => esc(s).replace(/&#39;/g, "'");
 
 /* Finitions françaises d'une page : apostrophes, espaces insécables devant « : ; ? ! % € » et les unités */
-export const typo = html => html.replace(/([\p{L}\d])'(?=[\p{L}\d<])/gu, "$1’").replace(/ ([;?!»%€])/g, "\u00a0$1").replace(/ :(?=[\s<]|$)/g, "\u00a0:").replace(/« /g, "«\u00a0").replace(/(\d) (?=(h|min|j|ATR)(?![\p{L}\d]))/gu, "$1\u00a0");
+export const typo = html => html.replace(/([\p{L}\d])'(?=[\p{L}\d<])/gu, "$1’").replace(/ ([;?!»%€$£])/g, "\u00a0$1").replace(/ :(?=[\s<]|$)/g, "\u00a0:").replace(/« /g, "«\u00a0").replace(/(\d) (?=(h|min|j|ATR)(?![\p{L}\d]))/gu, "$1\u00a0");
 
 /* ---------------- Nombres et dates, à la française ---------------- */
 
 /* fixe : toujours le même nombre de décimales, pour aligner les colonnes d'un tableau */
 export const nb = (x, decimales = 2, fixe = false) => Number(x).toLocaleString("fr-FR", {maximumFractionDigits: decimales, minimumFractionDigits: fixe ? decimales : 0, signDisplay: "negative"}).replace("-", "−");
 export const signe = (x, decimales = 2, fixe = false) => (Number(x.toFixed(decimales)) > 0 ? "+" : "") + nb(x, decimales, fixe);
-export const euros = (x, decimales = 2, fixe = !Number.isInteger(+x.toFixed(decimales))) => signe(x, decimales, fixe) + " €";
+/* devise : le code du compte MetaTrader, EUR ou USD par exemple */
+export const monnaie = devise => ({EUR: "€", USD: "$", GBP: "£"}[devise] || devise || "");
+export const montant = (x, devise, decimales = 2, fixe = !Number.isInteger(+x.toFixed(decimales))) => `${signe(x, decimales, fixe)} ${monnaie(devise)}`;
+export const euros = (x, decimales, fixe) => montant(x, "EUR", decimales, fixe);
 /* Décimales utiles d'un prix : assez pour distinguer deux prix de la liste */
 export const decimales = prix => Math.min(8, Math.max(...prix.map(p => (String(p).split(".")[1] || "").length)));
 export const pluriel = (n, mot, pl = mot + "s") => `${nb(n)} ${Math.abs(n) >= 2 ? pl : mot}`;
@@ -38,7 +41,7 @@ export function riche(texte) {
 }
 export const lexique = (mot, libelle) => `<button type="button" class="mot" data-a="definir" data-id="${mot}">${libelle}</button>`;
 
-/* En-tête des cinq menus, sur une photo. menu : bots, comparer, strategies, guide ou acces (web/static/photos) */
+/* En-tête des menus, sur une photo. menu : bots, direct, comparer, strategies, guide ou acces (voir .bandeau dans style.css) */
 export const bandeau = (menu, titre, texte, boutons = "") => `<header class="bandeau nuit b-${menu}"><div><h1>${titre}</h1><p>${texte}</p></div>${boutons ? `<div class="rang">${boutons}</div>` : ""}</header>`;
 
 /* ---------------- Icônes, dessinées au trait sur 20 × 20 ---------------- */
@@ -46,6 +49,7 @@ export const bandeau = (menu, titre, texte, boutons = "") => `<header class="ban
 const TRACES = {
   bots: "M5 3v14M5 6H3v7h4V6H5M12 2v15M12 5h-2v8h4V5h-2M17 6v10",
   comparer: "M3 17V4M3 17h14M5.5 13l3.5-4 3 2.500L17 5",
+  direct: "M2.5 10h3.300l2.200-5.500 4 11 2.200-5.500h3.300", arret: "M5.500 5.500h9v9h-9z", cadenas: "M5 9.500h10v7H5zM7 9.500V7a3 3 0 0 1 6 0v2.500",
   strategies: "M3 4h6v5H3zM11 11h6v5h-6zM6 9v4.500h5M14 11V6.500H9",
   guide: "M10 5.500C8.5 4.3 6 4 3 4v11.500c3 0 5.5.3 7 1.5 1.5-1.2 4-1.5 7-1.500V4c-3 0-5.5.3-7 1.500zM10 5.500V17",
   acces: "M10 10a3.3 3.3 0 1 0 0-6.600A3.3 3.3 0 0 0 10 10zM3.5 17c.6-3 3-4.8 6.5-4.800s5.9 1.8 6.5 4.8",
@@ -62,6 +66,33 @@ const TRACES = {
   horloge: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM10 6v4.300l3 1.7", chercher: "M9 14.500a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM13 13l4 4", options: "M4.5 10h.1M10 10h.1M15.5 10h.1",
 };
 export const icone = nom => `<svg class="ic${nom === "options" ? " gras" : ""}" viewBox="0 0 20 20" aria-hidden="true"><path d="${TRACES[nom]}"/></svg>`;
+
+/* ---------------- Mettre une zone à jour ----------------
+   Seul ce qui a changé est remplacé : un clic en cours, le focus et un volet ouvert y survivent.
+   Donnez un data-cle aux lignes d'une liste : une ligne ajoutée ou retirée ne sera pas prise pour sa voisine. */
+
+export function ajuster(zone, html) {
+  if (zone._html === html) return;
+  zone._html = html;
+  const neuf = document.createElement("template");
+  neuf.innerHTML = typo(html);
+  accorder(zone, neuf.content);
+}
+function accorder(ancien, neuf) {
+  const avant = [...ancien.childNodes], apres = [...neuf.childNodes];
+  apres.forEach((n, i) => {
+    const a = avant[i];
+    if (!a) ancien.append(n);
+    else if (a.nodeName !== n.nodeName || a.dataset?.cle !== n.dataset?.cle) a.replaceWith(n);
+    else if (n.nodeType !== Node.ELEMENT_NODE) { if (a.data !== n.data) a.data = n.data; }
+    else {
+      for (const {name, value} of [...n.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+      for (const {name} of [...a.attributes]) if (name !== "open" && !n.hasAttribute(name)) a.removeAttribute(name);
+      accorder(a, n);
+    }
+  });
+  avant.slice(apres.length).forEach(a => a.remove());
+}
 
 /* ---------------- Curseur ----------------
    --p est la part déjà parcourue, de 0 à 1 : la feuille de style colore la piste jusque-là. */

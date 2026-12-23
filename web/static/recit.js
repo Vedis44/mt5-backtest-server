@@ -3,7 +3,7 @@
    Les numéros viennent des robots (BotModulaire.mq5 et BotModulaire.py), les noms des valeurs de web/rejeu.py.
    Si vous ajoutez une vérification ou un événement dans un robot, donnez-lui sa phrase ici. */
 
-import {euros, nb, signe} from "./outils.js";
+import {nb, signe} from "./outils.js";
 import {kraken, libelle, unite, A} from "./donnees.js";
 
 /* ---------------- Ce que le bot vérifie à chaque bougie ----------------
@@ -66,20 +66,31 @@ export function pause(situation, p) {
     8: ["En pause : vendredi soir", `Il n'entre plus après ${p.vendrediH} h.`],
     9: ["En pause : marché trop cher", `L'écart entre achat et vente dépasse ${p.spreadV} points.`],
     10: ["Pas encore assez de bougies", "Il lui en faut davantage pour calculer ses moyennes."],
-    12: ["Avant le début du test", "Ces bougies servent à calculer les moyennes."],
+    12: ["Avant le début", "Ces bougies servent à calculer les moyennes."],
     13: ["En pause après un trade", `Il attend ${nb(p.attente)} h avant d'en chercher un autre.`],
+    // En direct seulement
+    14: ["MetaTrader était éteint", "Cette bougie est passée sans lui."],
+    15: ["En pause à votre demande", "Il ne cherche plus de signal."],
+    16: ["Il attend la prochaine bougie", "Il a été mis en marche au milieu d'une bougie. Il contrôlera la suivante, dès qu'elle se fermera."],
   }[situation];
 }
-const RAISONS_BLOCAGE = {3: "Hors des heures permises", 4: "Nombre d'entrées du jour atteint", 5: "Perte du jour atteinte", 6: "Pause après des pertes", 7: "Le bot est arrêté", 13: "Délai après le dernier trade"};
+const RAISONS_BLOCAGE = {3: "Hors des heures permises", 4: "Nombre d'entrées du jour atteint", 5: "Perte du jour atteinte", 6: "Pause après des pertes", 7: "Le bot est arrêté", 13: "Délai après le dernier trade", 15: "En pause à votre demande"};
+
+/* Pourquoi MetaTrader ou le courtier refuse un ordre : codes de https://www.mql5.com/fr/docs/constants/errorswarnings/enum_trade_return_codes */
+const REFUS = {10004: "Le prix a changé entre-temps", 10006: "Le courtier a refusé l'ordre", 10012: "Le courtier n'a pas répondu à temps", 10014: "Taille de position refusée", 10015: "Prix refusé",
+  10016: "Stop ou objectif trop proche du prix", 10017: "Trading interdit sur ce compte ou ce symbole", 10018: "Marché fermé", 10019: "Pas assez d'argent pour garantir la position", 10020: "Le prix a changé entre-temps",
+  10021: "Aucun prix disponible", 10024: "Trop de demandes à la suite", 10026: "Le courtier interdit les robots sur ce compte", 10027: "Le bouton « Algo Trading » de MetaTrader est éteint", 10030: "Façon d'exécuter l'ordre refusée par le courtier",
+  10031: "Connexion au courtier perdue", 10033: "Trop d'ordres en attente sur ce compte", 10034: "Volume maximal atteint sur ce symbole", 10044: "Le courtier n'accepte plus que des fermetures sur ce symbole"};
+export const refus = code => `${REFUS[code] || "Le courtier a refusé la demande"} (code ${code})`;
 
 /* ---------------- Un événement du journal ----------------
-   o : {p: réglages, prix: x → texte, ouvert: événement d'entrée du trade en cours}.
+   o : {p: réglages, prix: x → texte, argent: (x, décimales) → texte, ouvert: le trade en cours juste avant}.
    Renvoie [titre, explication, ton] ; ton : bien, mal ou rien. */
 
 const quantite = (x, symbole) => kraken() ? `${nb(x, 6)} ${symbole.split("/")[0]}` : `${nb(x, 2)} lot`;
 const SENS = {1: ["Achat", "achat", "d'achat"], "-1": ["Vente", "vente", "de vente"]};
 
-export function raconter(e, {p, prix, ouvert}) {
+export function raconter(e, {p, prix, argent, ouvert}) {
   const [Nom, nom, de] = SENS[e.sens] || SENS[1], q = x => quantite(x, p.symbole);
   switch (e.q) {
     case "signal": return [`Signal ${de}`, `${e.attend ? `Entrée voulue à ${prix(e.entree)}` : "Entrée tout de suite"}, stop derrière ${prix(e.repere)}.`];
@@ -87,14 +98,15 @@ export function raconter(e, {p, prix, ouvert}) {
     case "large": return ["Signal écarté", `Stop trop loin : ${nb(e.distance)} ${unite(A.champs.stopMax, p)}, pour ${nb(e.max)} au plus.`];
     case "petit": return ["Signal écarté", `La position serait plus petite que le minimum de ${kraken() ? `${nb(e.min)} €` : `${nb(e.min)} lot`}.`];
     case "bloque": return ["Signal ignoré", `${RAISONS_BLOCAGE[e.raison] || "Une protection l'interdit"}.`];
-    case "ordre": return [e.attend ? `Ordre ${de} placé à ${prix(e.entree)}` : `Ordre ${de} immédiat`, `${q(e.lots)}, stop ${prix(e.stop)}, objectif ${prix(e.objectif)}. Au pire : ${euros(-e.risque)}.`];
-    case "refus": return ["Ordre refusé par MetaTrader", `Code ${e.code}.`, "mal"];
-    case "annule": return ["Ordre retiré", {delai: `Le prix n'est pas venu le toucher en ${p.expiration} h.`, stop: "Le prix a dépassé le stop prévu d'un seul coup.", jour: "La perte du jour est atteinte.", arret: "La baisse maximale est atteinte.", vendredi: "C'est vendredi soir."}[e.raison]];
+    case "ordre": return [e.attend ? `Ordre ${de} placé à ${prix(e.entree)}` : `Ordre ${de} immédiat`, `${q(e.lots)}, stop ${prix(e.stop)}, objectif ${prix(e.objectif)}. Au pire : ${argent(-e.risque)}.`];
+    case "refus": return ["Ordre refusé par MetaTrader", `${refus(e.code)}.`, "mal"];
+    case "annule": return ["Ordre retiré", {delai: `Le prix n'est pas venu le toucher en ${p.expiration} h.`, stop: "Le prix a dépassé le stop prévu d'un seul coup.", jour: "La perte du jour est atteinte.", arret: "La baisse maximale est atteinte.", vendredi: "C'est vendredi soir.", demande: "Vous l'avez demandé.", main: "Quelqu'un l'a retiré dans MetaTrader."}[e.raison]];
     case "entree": return [`${Nom} à ${prix(e.prix)}`, `${q(e.lots)}, stop ${prix(e.stop)}, objectif ${prix(e.objectif)}.`];
     case "stop": return e.raison === "neutre" ? [`Stop ramené au prix d'entrée`, `${prix(e.niveau)} : le trade ne risque plus que ses frais.`] : [`Stop déplacé à ${prix(e.niveau)}`, "Il suit le prix, sans jamais reculer."];
-    case "partiel": return [`Une partie fermée à ${prix(e.prix)}`, `${q(e.lots)} : ${euros(e.gain)}. Le reste continue.`, e.gain >= 0 ? "bien" : "mal"];
-    case "sortie": return [{stop: "Stop touché", objectif: "Objectif atteint", fin: "Fin du test, trade fermé"}[e.raison] || "Trade fermé par le bot",
-      `${{duree: `Il durait depuis ${p.dureeH} h. `, tendance: "La tendance s'est inversée. ", vendredi: "C'est vendredi soir. "}[e.raison] || ""}${prix(e.prix)} : ${euros(e.gain)}${risques(e, ouvert)}.`, e.gain >= 0 ? "bien" : "mal"];
+    case "partiel": return [`Une partie fermée à ${prix(e.prix)}`, `${q(e.lots)} : ${argent(e.gain)}. Le reste continue.`, e.gain >= 0 ? "bien" : "mal"];
+    case "sortie": return [{stop: "Stop touché", objectif: "Objectif atteint", fin: "Fin du test, trade fermé", demande: "Trade fermé à votre demande", main: "Trade fermé à la main, dans MetaTrader", marge: "Trade fermé par le courtier"}[e.raison] || "Trade fermé par le bot",
+      `${{duree: `Il durait depuis ${p.dureeH} h. `, tendance: "La tendance s'est inversée. ", vendredi: "C'est vendredi soir. ", marge: "Il ne restait plus assez d'argent pour garantir la position. "}[e.raison] || ""}${prix(e.prix)} : ${argent(e.gain)}${risques(e, ouvert)}.`, e.gain >= 0 ? "bien" : "mal"];
+    case "consigne": return {marche: ["Mis en marche", "Il cherche des signaux."], pause: ["Mis en pause", "Plus aucune nouvelle entrée. Un trade déjà ouvert suit ses règles jusqu'au bout."], fermer: ["Arrêt demandé", "Il ferme son trade, retire son ordre et s'arrête."]}[e.raison];
     case "protection": return [{jour: "Perte du jour atteinte", arret: "Baisse maximale atteinte", pause: "Pause après des pertes"}[e.raison],
       {jour: "Plus aucune entrée jusqu'à demain.", arret: "Le bot ne prendra plus aucun trade.", pause: `${p.pserieN} pertes de suite : pas d'entrée pendant ${p.pserieH} h.`}[e.raison], "mal"];
   }
