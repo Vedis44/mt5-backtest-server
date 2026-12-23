@@ -119,3 +119,6 @@ dialog.grand{width:min(1080px,calc(100vw - 24px))}
 .images{display:flex;flex-wrap:wrap;gap:12px}.images figure{margin:0 0 10px}.images img{height:130px;max-width:100%;border:1px solid var(--trait);border-radius:6px;display:block}
 .inviter{align-items:end}.inviter .f{width:280px}#lien .vide{margin-top:20px;justify-items:stretch}
 td.n+td:not(.n),th.n+th:not(.n){padding-inline-start:28px}
+.grillage{margin-top:22px;display:grid;gap:12px}.grillage table{width:auto;min-width:min(100%,520px)}.grillage th[scope=row]{font-weight:500}.grillage td a{text-decoration-color:transparent}.grillage td a:hover{text-decoration-color:inherit}
+.trois{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:18px 0}
+@media(max-width:600px){.trois{grid-template-columns:minmax(0,1fr)}.trois div{display:grid;grid-template-columns:110px 1fr;align-items:center}}

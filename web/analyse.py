@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Lit le fichier de résultats écrit par BotModulaire.mq5 et calcule les chiffres affichés."""
 
+import itertools
+import random
 from datetime import datetime, timezone
 
 
@@ -106,6 +108,33 @@ def statistiques(trades):
         "jours": groupes(lambda t: lu(t["ouvert"]).weekday()),
         "heures": groupes(lambda t: lu(t["ouvert"]).hour),
     }
+
+
+def hasard(trades, depot, tirages=1000):
+    """
+    Rejoue le test avec plus ou moins de chance : on tire au sort, avec remise, autant de
+    trades que dans le test, un grand nombre de fois. Renvoie la baisse habituelle, celle
+    dépassée une fois sur vingt et la part des tirages qui finissent en perte.
+    """
+    if not trades or len(trades) < 20:
+        return None                             # trop peu de trades pour que ce calcul ait un sens
+    gains = [t["gain"] for t in trades]
+    tirages = max(200, min(tirages, 500_000 // len(gains)))
+    sort = random.Random(1)                     # même graine : le même test donne toujours le même chiffre
+    baisses, pertes = [], 0
+    for _ in range(tirages):
+        plus_haut = capital = depot
+        pire = 0.0
+        for capital in itertools.accumulate(sort.choices(gains, k=len(gains)), initial=depot):
+            if capital > plus_haut:
+                plus_haut = capital
+            elif (plus_haut - capital) / plus_haut > pire:
+                pire = (plus_haut - capital) / plus_haut
+        baisses.append(min(pire, 1.0))
+        pertes += capital < depot
+    baisses.sort()
+    return {"tirages": tirages, "habituelle": round(baisses[tirages // 2] * 100, 1),
+            "severe": round(baisses[int(tirages * 0.95)] * 100, 1), "en_perte": round(pertes / tirages * 100)}
 
 
 def bougies(fichier, debut, fin, avant=40, apres=20):

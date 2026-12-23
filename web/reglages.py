@@ -34,6 +34,26 @@ def est_actif(champ, params):
     return not champ.get("setup") or params["setup"] in champ["setup"]
 
 
+def verifier_valeur(champ, v):
+    """Renvoie la valeur si elle convient à ce réglage, sinon lève ReglageInvalide."""
+    t = champ["t"]
+    if t == "c":
+        valide = isinstance(v, bool)
+    elif t == "l":
+        valide = v in [x[0] for x in champ["v"]]
+    elif t == "s":
+        valide = isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._#-]{1,32}", v)
+    else:
+        valide = isinstance(v, (int, float)) and not isinstance(v, bool) and champ["min"] <= v <= champ["max"]
+        if not valide:
+            limites = f"{champ['min']} et {champ['max']}".replace(".", ",")
+            raise ReglageInvalide(f"« {champ['l']} » doit être entre {limites}.")
+        valide = champ["pas"] < 1 or v == int(v)
+    if not valide:
+        raise ReglageInvalide(f"Valeur refusée pour « {champ['l']} ».")
+    return v
+
+
 def verifier(recus):
     """Renvoie des réglages complets et valides, ou lève ReglageInvalide."""
     if not isinstance(recus, dict):
@@ -42,20 +62,7 @@ def verifier(recus):
     for cle, champ in CHAMPS.items():
         if cle not in recus:
             continue
-        v, t = recus[cle], champ["t"]
-        if t == "c":
-            valide = isinstance(v, bool)
-        elif t == "l":
-            valide = v in [x[0] for x in champ["v"]]
-        elif t == "s":
-            valide = isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._#-]{1,32}", v)
-        else:
-            valide = isinstance(v, (int, float)) and not isinstance(v, bool) and champ["min"] <= v <= champ["max"]
-            if valide and champ["pas"] >= 1 and v != int(v):
-                valide = False
-        if not valide:
-            raise ReglageInvalide(f"Valeur refusée pour « {champ['l']} ».")
-        params[cle] = v
+        params[cle] = verifier_valeur(champ, recus[cle])
 
     if params["emaLente"] <= params["emaRapide"]:
         raise ReglageInvalide("La moyenne lente doit être plus longue que la rapide.")

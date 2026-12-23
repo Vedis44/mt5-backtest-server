@@ -45,8 +45,11 @@ def preparer():
     DONNEES.mkdir(exist_ok=True)
     with connexion() as con:
         con.executescript(SCHEMA)
-        if "auteur" not in [c["name"] for c in con.execute("PRAGMA table_info(bots)")]:
-            con.execute("ALTER TABLE bots ADD COLUMN auteur TEXT NOT NULL DEFAULT ''")   # bases de la version 1
+        # Colonnes ajoutées après la version 1 : une base existante est complétée sans rien perdre
+        presentes = [c["name"] for c in con.execute("PRAGMA table_info(bots)")]
+        for colonne in ("auteur", "notes"):
+            if colonne not in presentes:
+                con.execute(f"ALTER TABLE bots ADD COLUMN {colonne} TEXT NOT NULL DEFAULT ''")
 
 
 def identifiant():
@@ -86,9 +89,9 @@ def creer_bot(nom, params, auteur):
     return ident
 
 
-def modifier_bot(ident, nom, params):
+def modifier_bot(ident, nom, params, notes):
     with connexion() as con:
-        con.execute("UPDATE bots SET nom = ?, params = ? WHERE id = ?", (nom, json.dumps(params), ident))
+        con.execute("UPDATE bots SET nom = ?, params = ?, notes = ? WHERE id = ?", (nom, json.dumps(params), notes, ident))
 
 
 def attribuer_bots_sans_auteur(nom):

@@ -23,7 +23,7 @@
   {"id": "zones", "n": "Supply et demand", "d": "Le bot repère la dernière bougie avant un fort départ et entre au premier retour sur cette zone.", "r": {"setup": "zones"}},
   {"id": "rsi", "n": "RSI", "d": "Le RSI mesure la vitesse du mouvement. Le bot entre quand il ressort d’une zone extrême.", "r": {"setup": "rsi"}},
   {"id": "niveaux", "n": "Supports et résistances", "d": "Le bot joue le rebond sur un ancien creux ou sommet, ou sa cassure.", "r": {"setup": "niveaux"}},
-  {"id": "origine", "n": "Réglages de kraken_bot.py", "d": "Les valeurs du fichier du collègue : achats seulement, stop en pourcentage, sans levier. Ce modèle sert aussi à vérifier l'installation.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
+  {"id": "origine", "n": "Repli de tendance, sans levier", "d": "Achats seulement, position limitée au capital, risque de 1 % et objectif à deux fois le risque. C'est la configuration de référence de l'atelier.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
 ],
 "sections": [
 {"id": "marche", "n": "Marché", "f": [

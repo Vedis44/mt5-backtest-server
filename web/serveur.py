@@ -11,6 +11,7 @@ Avant le premier lancement, créez votre accès :
 Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), MT5_PATH (C:\MT5).
 """
 
+import itertools
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ import secrets
 import time
 from datetime import date, timedelta
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory, session
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, session
 
 import analyse
 import base
@@ -28,6 +29,7 @@ import utilisateurs
 
 MAX_FILE = 60          # tests en attente au plus
 MAX_VARIANTES = 12     # valeurs essayées d'un coup au plus
+MAX_GRILLE = 36        # combinaisons de deux réglages au plus
 MAX_IMAGES = 4         # captures jointes à un setup au plus
 IMAGES = base.DONNEES / "images"
 
@@ -218,9 +220,8 @@ def creer_bot():
 
 @app.put("/api/bots/<ident>")
 def modifier_bot(ident):
-    bot_modifiable(ident)
-    d = corps()
-    base.modifier_bot(ident, nom_valide(d), reglages.verifier(d.get("params", {})))
+    b, d = bot_modifiable(ident), corps()
+    base.modifier_bot(ident, nom_valide(d), reglages.verifier(d.get("params", {})), str(d.get("notes", b["notes"]))[:5000])
     return jsonify(ok=True)
 
 
@@ -275,23 +276,49 @@ def lancer(ident):
         if coupure:
             liste.append(("verification", p, {**c, "du": str(coupure), "au": str(au)}))
 
-    v = d.get("variantes")
-    if v:
-        champ = reglages.CHAMPS.get(v.get("k")) if isinstance(v, dict) else None
-        valeurs = v.get("valeurs") if champ and champ["t"] == "n" else None
-        if not isinstance(valeurs, list) or not 1 <= len(valeurs) <= MAX_VARIANTES:
-            raise reglages.ReglageInvalide(f"Indiquez de 1 à {MAX_VARIANTES} valeurs à essayer.")
-        for x in valeurs:
-            if x == params[champ["k"]]:
-                continue
-            p = reglages.verifier({**params, champ["k"]: x})
-            liste.append(("variante", p, {**commun, "symbole": params["symbole"], "du": str(du), "au": str(fin), "varie": champ["k"]}))
+    liste += variantes(d.get("variantes"), params, {**commun, "symbole": params["symbole"], "du": str(du), "au": str(fin)})
 
     if base.nombre_en_attente() + len(liste) > MAX_FILE:
         raise reglages.ReglageInvalide(f"La file d'attente est pleine ({MAX_FILE} tests au plus).")
     lot = base.ajouter_tests(ident, liste)
     moteur.reveil.set()
     return jsonify(lot=lot, nombre=len(liste))
+
+
+def variantes(demandes, params, config):
+    """demandes : [{"k": réglage, "valeurs": [...]}], une ou deux fois. Deux réglages : toutes les combinaisons."""
+    demandes = demandes or []
+    if not isinstance(demandes, list) or len(demandes) > 2:
+        raise reglages.ReglageInvalide("Deux réglages au plus.")
+    axes = []
+    for v in demandes:
+        champ = reglages.CHAMPS.get(v.get("k")) if isinstance(v, dict) else None
+        valeurs = v.get("valeurs") if champ and champ["t"] == "n" else None
+        if not isinstance(valeurs, list) or not 1 <= len(valeurs) <= MAX_VARIANTES:
+            raise reglages.ReglageInvalide(f"Indiquez de 1 à {MAX_VARIANTES} valeurs à essayer.")
+        for x in valeurs:                       # une valeur hors limites est signalée tout de suite
+            reglages.verifier_valeur(champ, x)
+        axes.append((champ["k"], list(dict.fromkeys(valeurs))))
+    if not axes:
+        return []
+    cles = [k for k, _ in axes]
+    if len(set(cles)) != len(cles):
+        raise reglages.ReglageInvalide("Choisissez deux réglages différents.")
+    combinaisons = list(itertools.product(*[valeurs for _, valeurs in axes]))
+    if len(combinaisons) > MAX_GRILLE:
+        raise reglages.ReglageInvalide(f"{len(combinaisons)} combinaisons : {MAX_GRILLE} au plus. Retirez quelques valeurs.")
+    config = {**config, "varie": cles[0], **({"varie2": cles[1]} if len(cles) > 1 else {})}
+    liste = []
+    for c in combinaisons:
+        essai = dict(zip(cles, c))
+        if all(params[k] == x for k, x in essai.items()):
+            continue                            # déjà testé : ce sont les réglages du bot
+        try:
+            liste.append(("variante", reglages.verifier({**params, **essai}), config))
+        except reglages.ReglageInvalide:
+            if len(cles) == 1:
+                raise                           # à deux réglages, une combinaison impossible reste vide
+    return liste
 
 
 @app.get("/api/tests/<ident>")
@@ -301,7 +328,21 @@ def detail(ident):
     t["rapport"] = (dossier / f"web_{t['id']}.htm").exists()
     t["graphiques"] = (dossier / "resultat.csv").exists() and any(x.get("stop") for x in t["liste"] or [])
     t["stats"] = analyse.statistiques(t["liste"])
+    t["hasard"] = analyse.hasard(t["liste"], t["config"]["depot"])
     return jsonify(t)
+
+
+@app.get("/api/tests/<ident>/trades.csv")
+def exporter(ident):
+    """Liste des trades pour Excel en français : point-virgule et virgule décimale."""
+    t = base.test(ident) or abort(404)
+    fr = lambda x: str(x).replace(".", ",")
+    lignes = ["Ouvert le;Fermé le;Sens;Lots;Entrée;Stop;Objectif;Sortie;Raison;Résultat"]
+    for x in t["liste"] or []:
+        lignes.append(";".join([x["ouvert"], x["ferme"], x["sens"], fr(x["lots"]), fr(x["entree"]), fr(x.get("stop", "")),
+                                fr(x.get("objectif", "")), fr(x["sortie"]), x.get("raison", ""), fr(x["gain"])]))
+    return Response("\ufeff" + "\r\n".join(lignes), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=trades-{t['id']}.csv"})
 
 
 @app.get("/api/tests/<ident>/trades/<int:rang>")

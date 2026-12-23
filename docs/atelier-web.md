@@ -39,7 +39,7 @@ Lancez l'atelier dans votre session Windows (bureau à distance), pas en SSH : M
 
 ## Premier test : vérifier que tout est branché
 
-Créez un bot avec le modèle « Réglages de kraken_bot.py », puis testez-le ainsi :
+Créez un bot avec le modèle « Repli de tendance, sans levier », puis testez-le ainsi :
 
 | Champ | Valeur |
 | --- | --- |
@@ -60,7 +60,7 @@ New-NetFirewallRule -DisplayName "Atelier de bots (LAN)" -Direction Inbound -Pro
 
 Puis démarrez avec `.\scripts\Demarrer-Atelier.ps1 -Reseau`. La page est alors sur `http://192.168.1.200:8080`.
 
-La connexion est en HTTP, donc non chiffrée sur le réseau local. N'ouvrez jamais ce port sur la box. L'accès du collègue passera par WireGuard, qui chiffre tout.
+La connexion est en HTTP, donc non chiffrée sur le réseau local. N'ouvrez jamais ce port sur la box. L'accès à distance passe par WireGuard, qui chiffre tout.
 
 ## Démarrage automatique
 

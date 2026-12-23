@@ -7,6 +7,7 @@
     dans votre session, car MetaTrader a besoin d'un bureau. Après un redémarrage
     de la VM, il faut donc ouvrir votre session une fois. Vous pouvez ensuite
     fermer la fenêtre du bureau à distance, sans vous déconnecter.
+    L'atelier tourne avec des droits d'utilisateur simple, pas d'administrateur.
 
 .PARAMETER Reseau
     Rend la page visible depuis le réseau local (voir docs\atelier-web.md).
@@ -45,6 +46,15 @@ $Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Script`""
 if ($Reseau) { $Arguments += ' -Reseau' }
 
 $Utilisateur = "$env:USERDOMAIN\$env:USERNAME"
+
+# L'atelier tourne sans droits administrateur : il lui faut seulement écrire dans ces trois dossiers
+$Depot = Split-Path -Parent $PSScriptRoot
+foreach ($Dossier in (Join-Path $Depot 'web\donnees'), (Join-Path $Depot 'reports'), 'C:\MT5') {
+    if (-not (Test-Path -LiteralPath $Dossier)) { throw "Dossier introuvable : $Dossier" }
+    & icacls $Dossier /grant "${Utilisateur}:(OI)(CI)M" /T /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Certains droits n'ont pas pu être donnés dans $Dossier" }
+}
+
 $Action      = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Arguments
 $Declencheur = New-ScheduledTaskTrigger -AtLogOn -User $Utilisateur
 $Compte      = New-ScheduledTaskPrincipal -UserId $Utilisateur -LogonType Interactive -RunLevel Limited

@@ -116,11 +116,16 @@ function enteteBot(b, onglet) {
   <div class="onglets"><a href="#/bot/${b.id}" ${onglet === "reglages" ? 'aria-current="page"' : ""}>Réglages</a><a href="#/bot/${b.id}/tests" ${onglet === "tests" ? 'aria-current="page"' : ""}>Tests${n ? ` (${n})` : ""}</a></div>`;
 }
 
+function notes(b) {
+  return `<section class="sec"><h2>Notes</h2><div class="f"><label for="notes" class="cache">Notes sur ce bot</label><textarea id="notes" data-notes maxlength="5000" placeholder="Ce que vous avez essayé, ce que vous voulez vérifier">${esc(brouillon.notes)}</textarea></div></section>`;
+}
+
 function pageReglages(b) {
   const p = brouillon.params;
   return enteteBot(b, "reglages") + `<div class="editeur"><fieldset ${aMoi(b) ? "" : "disabled"}>
     <fieldset class="seg" aria-label="Niveau de détail"><label><input type="radio" name="detail" value="0" ${complet ? "" : "checked"}><span>Essentiel</span></label><label><input type="radio" name="detail" value="1" ${complet ? "checked" : ""}><span>Tous les réglages</span></label></fieldset>
     ${def.sections.map(s => { const c = s.f.map(f => champ(f, p) + (f.k === "setup" ? regle(p) : "")).join(""); return c && `<section class="sec"><h2>${esc(s.n)}</h2><div class="champs">${c}</div></section>`; }).join("")}
+${notes(b)}
   </fieldset><aside class="fiche">${fiche(b)}</aside></div>`;
 }
 
@@ -153,14 +158,45 @@ function pageTests(b) {
   const ts = testsDe(b.id), lots = [...new Set(ts.map(t => t.lot))];
   return enteteBot(b, "tests") + `<div class="tete"><p>Le facteur de profit compare les gains aux pertes : au-dessus de 1, le bot gagne. La baisse maximale est la plus forte chute du capital.</p>${aMoi(b) ? `<button class="b p" data-a="tester" data-id="${b.id}">Tester ce bot</button>` : ""}</div>` +
     (lots.length ? lots.map(l => {
-      const g = ts.filter(t => t.lot === l).reverse(), n = g.filter(enCours).length;
-      return `<section class="lot"><div class="tete"><h2>${jour(g[0].cree)}, ${g[0].cree.slice(11, 16).replace(":", " h ")}</h2><div class="rang">${!aMoi(b) ? "" : n ? `<button class="b lien" data-a="annuler" data-id="${l}">Annuler</button>` : `<button class="b lien" data-a="effacer" data-id="${l}">Supprimer</button>`}</div></div>
-      <div class="scroll"><table><thead><tr><th>Test</th><th>Période</th>${COLONNES}</tr></thead><tbody>${g.map(t => `<tr><td><a href="#/test/${t.id}">${esc(nomTest(t))}</a></td><td>${jour(t.config.du)} au ${jour(t.config.au)}</td>${cellules(t)}</tr>`).join("")}</tbody></table></div></section>`;
+      const tous = ts.filter(t => t.lot === l).reverse(), n = tous.filter(enCours).length;
+      const g = tous.filter(t => !t.config.varie2);   // les combinaisons de deux réglages vont dans la grille
+      return `<section class="lot"><div class="tete"><h2>${jour(tous[0].cree)}, ${tous[0].cree.slice(11, 16).replace(":", " h ")}</h2>${n ? `<span class="doux">${tous.length - n} sur ${tous.length} terminés</span>` : ""}<div class="rang">${!aMoi(b) ? "" : n ? `<button class="b lien" data-a="annuler" data-id="${l}">Annuler</button>` : `<button class="b lien" data-a="effacer" data-id="${l}">Supprimer</button>`}</div></div>
+      <div class="scroll"><table><thead><tr><th>Test</th><th>Période</th>${COLONNES}</tr></thead><tbody>${g.map(t => `<tr><td><a href="#/test/${t.id}">${esc(nomTest(t))}</a></td><td>${jour(t.config.du)} au ${jour(t.config.au)}</td>${cellules(t)}</tr>`).join("")}</tbody></table></div>${grille(tous)}</section>`;
     }).join("") : `<div class="vide"><h2>Aucun test pour l'instant</h2><p>Un test rejoue ce bot sur les prix passés, dans MetaTrader.</p></div>`);
+}
+/* Tableau en couleurs : un réglage en ligne, l'autre en colonne */
+const MESURES = {
+  facteur: {n: "Facteur de profit", v: r => r.trades ? r.facteur ?? 9.99 : null, neutre: 1, sens: 1, t: x => nb(x)},
+  net_pct: {n: "Résultat", v: r => r.net_pct, neutre: 0, sens: 1, t: x => signe(x, 1) + " %"},
+  baisse: {n: "Baisse maximale", v: r => r.baisse, neutre: null, sens: -1, t: x => nb(x, 1) + " %"},
+  trades: {n: "Trades", v: r => r.trades, neutre: null, sens: 1, t: x => nb(x)},
+};
+let mesure = "facteur";
+function grille(tous) {
+  const essais = tous.filter(t => t.config.varie2);
+  if (!essais.length) return "";
+  const {varie: k1, varie2: k2, symbole} = essais[0].config;
+  // Les réglages du bot n'y figurent que s'ils tombent sur une case de la grille
+  const ref = tous.find(t => t.role === "reglage" && t.config.symbole === symbole && [k1, k2].every(k => essais.some(e => e.params[k] === t.params[k]))), cases = [...essais, ...(ref ? [ref] : [])];
+  const axe = k => [...new Set(essais.map(t => t.params[k]))].sort((a, b) => a - b), m = MESURES[mesure];
+  const L = axe(k1), C = axe(k2), valeurs = cases.filter(t => t.resume).map(t => m.v(t.resume)).filter(x => x !== null);
+  const milieu = m.neutre ?? (Math.min(...valeurs) + Math.max(...valeurs)) / 2, ecart = Math.max(...valeurs.map(v => Math.abs(v - milieu)), 1e-9);
+  const couleur = v => mesure === "trades" ? "" : `class="n ${(v - milieu) * m.sens < 0 ? "moins" : "plus"}" style="--f:${Math.round(Math.abs(v - milieu) / ecart * 70)}%"`;
+  const u = k => `${esc(champs[k].l)}${unite(champs[k], essais[0].params) ? ` (${esc(unite(champs[k], essais[0].params))})` : ""}`;
+  return `<div class="grillage"><fieldset class="seg" aria-label="Chiffre affiché">${Object.entries(MESURES).map(([k, x]) => `<label><input type="radio" name="mesure-${essais[0].lot}" data-mesure="${k}" ${k === mesure ? "checked" : ""}><span>${x.n}</span></label>`).join("")}</fieldset>
+    <p>En lignes : ${u(k1)}. En colonnes : ${u(k2)}.</p>
+    <div class="scroll"><table class="annees"><thead><tr><th></th>${C.map(c => `<th class="n" scope="col">${nb(c)}</th>`).join("")}</tr></thead><tbody>${L.map(l => `<tr><th scope="row">${nb(l)}</th>${C.map(c => {
+      const t = cases.find(x => x.params[k1] === l && x.params[k2] === c);
+      if (!t) return `<td class="n doux">non testé</td>`;
+      if (!t.resume) return `<td class="n doux">${ETATS[t.etat].toLowerCase()}</td>`;
+      const v = m.v(t.resume);
+      return v === null ? `<td class="n"><a href="#/test/${t.id}">aucun trade</a></td>` : `<td ${couleur(v) || 'class="n"'}><a href="#/test/${t.id}">${t === ref ? `<b>${m.t(v)}</b>` : m.t(v)}</a></td>`;
+    }).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="doux">${ref ? "En gras : les réglages actuels du bot. " : ""}Cherchez une zone où les voisins gagnent aussi. Une bonne case isolée est souvent un coup de chance.</p></div>`;
 }
 function nomTest(t) {
   if (t.role === "verification") return `${t.config.symbole}, période de vérification`;
-  if (t.role === "variante") { const f = champs[t.config.varie]; return `${f.l} : ${nb(t.params[f.k])} ${unite(f, t.params)}`.trim(); }
+  if (t.role === "variante") return [t.config.varie, t.config.varie2].filter(Boolean).map(k => `${champs[k].l} : ${nb(t.params[k])} ${unite(champs[k], t.params)}`.trim()).join(", ");
   return `${t.config.symbole}, réglages du bot`;
 }
 
@@ -196,12 +232,13 @@ function pageTest(t) {
   <div class="chiffres"><div><b>${signe(r.net_pct)} %</b><small>Résultat, soit ${signe(r.net)} €</small></div><div><b>${r.trades}</b><small>Trades, dont ${nb(r.reussite, 0)} % gagnants</small></div><div><b>${facteur(r)}</b><small>Facteur de profit : gains divisés par pertes</small></div><div><b>${nb(r.baisse)} %</b><small>Baisse maximale du capital</small></div><div><b>${r.pire_serie}</b><small>Pertes de suite au pire</small></div></div>
   <div class="deux"><section><h2>Ce test est-il solide ?</h2>${reperes(t)}<p class="doux" style="margin-top:14px"><small>Un bon passé ne garantit rien pour la suite.</small></p></section>
   <section><h2>Un trade en moyenne</h2>${moyennes(t.stats)}</section></div>
+  ${t.hasard ? `<section class="bloc"><h2>Et avec moins de chance ?</h2><p>Les mêmes trades, tirés au sort ${nb(t.hasard.tirages)} fois : certains reviennent, d'autres disparaissent.</p><div class="chiffres trois"><div><b>${nb(t.hasard.habituelle)} %</b><small>Baisse maximale habituelle</small></div><div><b>${nb(t.hasard.severe)} %</b><small>Baisse dépassée une fois sur vingt</small></div><div><b>${t.hasard.en_perte} %</b><small>Des tirages finissent en perte</small></div></div></section>` : ""}
   <section class="bloc"><h2>Mois par mois, en euros</h2>${grilleMois(r.mois)}</section>
   <div class="deux"><section><h2>Par sens et par sortie</h2>${barres([...Object.entries(t.stats.sens).map(([k, v]) => [k === "achat" ? "Achats" : "Ventes", v]), ...Object.entries(t.stats.raisons).map(([k, v]) => [SORTIES[k] || k, v])])}</section>
   <section><h2>Par jour d'entrée</h2>${barres(JOURS.map((n, i) => [n, t.stats.jours[i]]).filter(x => x[1]))}</section></div>
   <section class="bloc"><h2>Par heure d'entrée, heure du serveur</h2>${barres(Array.from({length: 24}, (_, h) => [h + " h", t.stats.heures[h]]).filter(x => x[1]))}</section>
   ${reglagesUtilises(t)}
-  <section class="bloc"><h2>Trades</h2>${t.graphiques ? `<p class="doux">Choisissez un trade pour voir son graphique.</p>` : ""}<div class="scroll"><table><thead><tr><th>Ouvert le</th><th>Fermé le</th><th>Sens</th><th class="n">Lots</th><th class="n">Entrée</th><th class="n">Sortie</th><th>Raison</th><th class="n">Résultat</th></tr></thead><tbody id="trades"></tbody></table></div><button class="b" data-a="toustrades" style="margin-top:14px" ${t.liste.length > 50 ? "" : "hidden"}>Voir les ${t.liste.length} trades</button></section>`;
+  <section class="bloc"><h2>Trades</h2>${t.graphiques ? `<p class="doux">Choisissez un trade pour voir son graphique.</p>` : ""}<div class="scroll"><table><thead><tr><th>Ouvert le</th><th>Fermé le</th><th>Sens</th><th class="n">Lots</th><th class="n">Entrée</th><th class="n">Sortie</th><th>Raison</th><th class="n">Résultat</th></tr></thead><tbody id="trades"></tbody></table></div><button class="b" data-a="toustrades" style="margin-top:14px" ${t.liste.length > 50 ? "" : "hidden"}>Voir les ${t.liste.length} trades</button> <a class="b" href="/api/tests/${t.id}/trades.csv" download style="margin-top:14px">Exporter vers Excel</a></section>`;
 }
 const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const SORTIES = {stop: "Stop", objectif: "Objectif", bot: "Fermé par le bot", fin: "Fin du test"};
@@ -285,7 +322,7 @@ function dessiner(t) {
 
 function pageComparer() {
   const val = {cree: t => t.cree, net: t => t.resume.net_pct, trades: t => t.resume.trades, facteur: t => t.resume.facteur ?? (t.resume.trades ? 999 : 0), baisse: t => t.resume.baisse, verif: t => verification(t)?.resume?.net_pct ?? -Infinity};
-  const l = etat.tests.filter(t => t.etat === "termine" && t.role !== "verification").sort((a, b) => (val[tri.k](a) < val[tri.k](b) ? -1 : 1) * tri.s);
+  const l = etat.tests.filter(t => t.etat === "termine" && t.role !== "verification" && !t.config.varie2).sort((a, b) => (val[tri.k](a) < val[tri.k](b) ? -1 : 1) * tri.s);
   const h = (k, n, c = "n") => `<th class="${c}" aria-sort="${tri.k === k ? (tri.s > 0 ? "ascending" : "descending") : "none"}"><button data-a="trier" data-id="${k}">${n}</button></th>`;
   if (!l.length) return `<h1>Comparer</h1><p class="doux" style="margin-top:12px">Les tests terminés apparaîtront ici, côte à côte.</p>`;
   coches = coches.filter(id => l.some(t => t.id === id));
@@ -357,7 +394,7 @@ function ouvrirTest(b) {
    <label class="case"><input type="checkbox" name="verification" ${m.verification === false ? "" : "checked"}><span>Garder les derniers 30 % de côté<small>Le bot y passe un second test, avec les mêmes réglages. S'il n'y gagne plus, il était trop ajusté au passé.</small></span></label>
    <fieldset><legend>Précision</legend><div class="seg"><label><input type="radio" name="modele" value="1" ${m.modele === 4 ? "" : "checked"}><span>Rapide</span></label><label><input type="radio" name="modele" value="4" ${m.modele === 4 ? "checked" : ""}><span>Prix réels, plus lent</span></label></div></fieldset>
    <fieldset><legend>Tester aussi sur</legend><div class="rang">${champs.symbole.v.filter(s => s !== p.symbole).map(s => `<label class="case"><input type="checkbox" name="symboles" value="${s}"><span>${s}</span></label>`).join("")}</div></fieldset>
-   <details><summary>Essayer plusieurs valeurs d'un réglage</summary><div class="grille"><div class="f"><label for="vk">Réglage</label><select id="vk" name="vk">${variables.map(f => `<option value="${f.k}">${esc(f.l)} (actuel : ${nb(p[f.k])})</option>`).join("")}</select></div><div class="f"><label for="vv">Valeurs</label><input id="vv" name="vv" placeholder="1,5 ; 2 ; 3"><small>Séparées par un point-virgule, 12 au plus.</small></div></div></details>
+   <details><summary>Essayer plusieurs valeurs d'un ou deux réglages</summary>${["", "2"].map(n => `<div class="grille" style="margin-bottom:14px"><div class="f"><label for="vk${n}">${n ? "Second réglage (facultatif)" : "Réglage"}</label><select id="vk${n}" name="vk${n}">${variables.map((f, i) => `<option value="${f.k}" ${f.k === (n ? "stopMin" : "ratio") ? "selected" : ""}>${esc(f.l)} (actuel : ${nb(p[f.k])})</option>`).join("")}</select></div><div class="f"><label for="vv${n}">Valeurs</label><input id="vv${n}" name="vv${n}" placeholder="${n ? "1 ; 1,5 ; 2" : "1,5 ; 2 ; 3"}"></div></div>`).join("")}<small>Séparez les valeurs par un point-virgule. Avec deux réglages, toutes les combinaisons sont testées, 36 au plus.</small></details>
    <div class="rang"><button class="b p">Lancer le test</button><button type="button" class="b lien" data-a="fermer">Annuler</button></div></form>`;
   dlg.showModal();
 }
@@ -409,7 +446,7 @@ async function actualiser(premier) {
     $("header").hidden = false; bandeau();
     const reglages = /^#\/(bot\/[^/]+$|setup\/|acces)/.test(location.hash) || dlg.open;
     if (premier || !avant) await afficher();
-    else if (!reglages && !main.contains(document.activeElement?.closest?.("input"))) await afficher(true);
+    else if (!reglages && !main.contains(document.activeElement?.closest?.("input:not([type=radio],[type=checkbox])"))) await afficher(true);
   } catch (e) { if (etat) dire(e.message); }
   if (etat) minuterie = setTimeout(actualiser, etat.tests.some(enCours) ? 2500 : 15000);
 }
@@ -424,7 +461,7 @@ async function enregistrer() {
   if (!b) return;
   const s = $("#sauve");
   try {
-    await api("PUT", "/api/bots/" + b.id, {nom: b.nom, params: b.params});
+    await api("PUT", "/api/bots/" + b.id, {nom: b.nom, params: b.params, notes: b.notes});
     Object.assign(bot(b.id) || {}, structuredClone(b));
     if (s) { s.textContent = "Enregistré."; s.className = ""; }
   } catch (e) {
@@ -530,9 +567,9 @@ document.addEventListener("submit", async ev => {
       await api("DELETE", "/api/bots/" + f.dataset.id); dlg.close(); location.hash = "#/"; await actualiser();
     } else {
       const m = {du: d.get("du"), au: d.get("au"), depot: +d.get("depot"), levier: +d.get("levier"), modele: +d.get("modele"), verification: d.has("verification")};
-      const valeurs = d.get("vv").split(";").map(x => x.trim().replace(",", ".")).filter(Boolean).map(Number);
-      if (valeurs.some(Number.isNaN)) throw new Error("Séparez les valeurs à essayer par des points-virgules.");
-      await api("POST", `/api/bots/${f.dataset.id}/tests`, {...m, symboles: d.getAll("symboles"), variantes: valeurs.length ? {k: d.get("vk"), valeurs} : null});
+      const variantes = ["", "2"].map(n => ({k: d.get("vk" + n), valeurs: d.get("vv" + n).split(";").map(x => x.trim().replace(",", ".")).filter(Boolean).map(Number)})).filter(v => v.valeurs.length);
+      if (variantes.some(v => v.valeurs.some(Number.isNaN))) throw new Error("Séparez les valeurs à essayer par des points-virgules.");
+      await api("POST", `/api/bots/${f.dataset.id}/tests`, {...m, symboles: d.getAll("symboles"), variantes});
       localStorage.setItem("test", JSON.stringify(m));
       dlg.close(); await actualiser(); location.hash = `#/bot/${f.dataset.id}/tests`;
     }
@@ -546,9 +583,11 @@ document.addEventListener("submit", async ev => {
 main.addEventListener("input", ev => {
   const el = ev.target;
   if (el.name === "detail") { complet = el.value === "1"; localStorage.setItem("complet", el.value); afficher(true); $(`[name=detail][value="${el.value}"]`).focus(); return; }
+  if (el.dataset.mesure) { mesure = el.dataset.mesure; const nom = el.name; afficher(true).then(() => $(`[name="${nom}"]:checked`)?.focus({preventScroll: true})); return; }
   if (el.dataset.coche) { coches = el.checked ? [...coches, el.dataset.coche] : coches.filter(x => x !== el.dataset.coche); afficher(true).then(() => $(`[data-coche="${el.dataset.coche}"]`)?.focus({preventScroll: true})); return; }
   if (el.closest(".setup")) { if (el.type === "file") joindre(el); else modifie = true; return; }
   if (!brouillon) return;
+  if ("notes" in el.dataset) { brouillon.notes = el.value; return modifier(); }
   if ("nom" in el.dataset) { brouillon.nom = el.value; return modifier(); }
   const k = el.dataset.k;
   if (!k || !el.checkValidity()) return;
