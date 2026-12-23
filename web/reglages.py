@@ -70,6 +70,11 @@ def verifier(recus):
         raise ReglageInvalide("Le stop maximal doit dépasser le stop minimal.")
     if params["frsiMax"] <= params["frsiMin"]:
         raise ReglageInvalide("Le plafond du RSI doit dépasser son minimum.")
+    if params["setup"] == "perso":
+        if not any(params[k] for k in ("pCroise", "pTouche", "pRsi", "pMacd", "pBande", "pCassure", "pBougie")):
+            raise ReglageInvalide("Cochez au moins une condition pour votre stratégie.")
+        if params["pMacdL"] <= params["pMacdR"]:
+            raise ReglageInvalide("La moyenne lente du MACD doit être plus longue que la rapide.")
     if params["horaire"] and params["hDebut"] >= params["hFin"]:
         raise ReglageInvalide("L'heure de début doit précéder l'heure de fin.")
     return params

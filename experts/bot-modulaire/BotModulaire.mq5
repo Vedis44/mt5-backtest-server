@@ -10,13 +10,13 @@
 //|  5. à la fin du test, les résultats sont écrits dans un fichier    |
 //|     que la page web relit (fonction OnTester).                    |
 //|                                                                  |
-//| Le setup 0 reprend les règles de TendanceRepliEMA (kraken_bot.py). |
-//| Les règles des setups 1 à 4 sont des choix par défaut, pas celles  |
-//| du collègue : voir docs/strategies/bot-modulaire.md.              |
+//| Le setup 0 reprend les règles de TendanceRepliEMA. Les setups 1 à 4|
+//| sont des choix par défaut. Le setup 5 assemble des conditions      |
+//| choisies dans la page : voir docs/strategies/bot-modulaire.md.     |
 //| Une seule position à la fois. Backtest uniquement.                |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.20"
+#property version   "1.30"
 #property description "Robot modulaire de backtest, réglé par la page web"
 
 #include <Trade\Trade.mqh>
@@ -29,11 +29,13 @@ enum ENUM_SETUP
    SETUP_FVG   = 1,      // Fair value gap
    SETUP_ZONES = 2,      // Zones supply et demand
    SETUP_RSI   = 3,      // Sortie de zone extrême du RSI
-   SETUP_SR    = 4       // Supports et résistances
+   SETUP_SR    = 4,      // Supports et résistances
+   SETUP_PERSO = 5       // Stratégie personnelle : conditions au choix
 };
 enum ENUM_SENS   { SENS_ACHATS = 0, SENS_VENTES = 1, SENS_DEUX = 2 };
 enum ENUM_UNITE  { UNITE_POURCENT = 0, UNITE_ATR = 1 };
 enum ENUM_SR     { SR_REBOND = 0, SR_CASSURE = 1 };
+enum ENUM_FIGURE { FIGURE_ENGLOBANTE = 0, FIGURE_MECHE = 1 };
 
 input group "Général"
 input string          InpTestId           = "";            // Identifiant du test (rempli par la page web)
@@ -45,7 +47,7 @@ input group "Tendance"
 input int             InpEmaRapide        = 50;            // Moyenne rapide (bougies)
 input int             InpEmaLente         = 200;           // Moyenne lente (bougies)
 input int             InpPenteBarres      = 5;             // Pente mesurée sur N bougies
-input bool            InpFiltreTendance   = true;          // Setups 1 à 4 : suivre la tendance
+input bool            InpFiltreTendance   = true;          // Setups 1 à 5 : suivre la tendance
 input ENUM_TIMEFRAMES InpTendanceSup      = PERIOD_CURRENT;// Tendance sur une bougie plus longue (CURRENT = non)
 
 input group "Filtres RSI et volume"
@@ -67,6 +69,27 @@ input ENUM_SR         InpSrMode           = SR_REBOND;     // Niveaux : rebond o
 input int             InpSrPivot          = 5;             // Niveaux : bougies de chaque côté
 input int             InpSrProfondeur     = 100;           // Niveaux : recherche sur N bougies
 input double          InpSrTolerance      = 0.25;          // Niveaux : tolérance (x ATR)
+
+input group "Setup 5 : stratégie personnelle (conditions cochées)"
+input bool            InpPersoCroise      = true;          // La moyenne rapide croise la lente
+input bool            InpPersoTouche      = false;         // Le prix touche la moyenne rapide et repart
+input bool            InpPersoRsi         = false;         // Le RSI repasse son seuil
+input int             InpPersoRsiPeriode  = 14;            // RSI : période
+input double          InpPersoRsiSeuil    = 30;            // RSI : seuil d'achat (vente : 100 - seuil)
+input bool            InpPersoMacd        = false;         // Le MACD croise sa ligne de signal
+input int             InpPersoMacdRapide  = 12;            // MACD : moyenne rapide
+input int             InpPersoMacdLente   = 26;            // MACD : moyenne lente
+input int             InpPersoMacdSignal  = 9;             // MACD : ligne de signal
+input bool            InpPersoBande       = false;         // Bandes de Bollinger
+input ENUM_SR         InpPersoBandeMode   = SR_REBOND;     // Bandes : retour à l'intérieur ou sortie
+input int             InpPersoBandePeriode= 20;            // Bandes : période
+input double          InpPersoBandeEcart  = 2.0;           // Bandes : nombre d'écarts types
+input bool            InpPersoCassure     = false;         // Clôture au-delà des N bougies précédentes
+input int             InpPersoCassureN    = 20;            // Cassure : N bougies
+input bool            InpPersoBougie      = false;         // Figure en bougies
+input ENUM_FIGURE     InpPersoFigure      = FIGURE_ENGLOBANTE; // Laquelle
+input int             InpPersoDelai       = 3;             // Conditions réunies en N bougies au plus
+input double          InpPersoRetrait     = 0;             // Entrée en attente à X ATR (0 = immédiate)
 
 input group "Stop et objectif"
 input ENUM_UNITE      InpStopUnite        = UNITE_POURCENT;// Unité du stop minimal et maximal
@@ -117,6 +140,7 @@ CTrade   g_trade;
 int      g_hRapide = INVALID_HANDLE, g_hLente = INVALID_HANDLE;
 int      g_hAtr    = INVALID_HANDLE, g_hRsi   = INVALID_HANDLE, g_hSup = INVALID_HANDLE;
 int      g_hFiltreRsi = INVALID_HANDLE;
+int      g_hPersoRsi = INVALID_HANDLE, g_hMacd = INVALID_HANDLE, g_hMacdSignal = INVALID_HANDLE, g_hBandes = INVALID_HANDLE;
 datetime g_derniereBougieAnalysee = 0;  // dernière bougie où un signal a été cherché
 datetime g_derniereBougieSuivie   = 0;  // dernière bougie où la position a été suivie
 int      g_jourCourant = -1;            // jour (AAAAMMJJ) des compteurs
@@ -164,6 +188,27 @@ int OnInit()
       Print("Impossible de créer les indicateurs");
       return INIT_FAILED;
    }
+   if(InpSetup == SETUP_PERSO)
+   {
+      if(InpPersoDelai < 1 || InpPersoCassureN < 1 || !(InpPersoCroise || InpPersoTouche || InpPersoRsi || InpPersoMacd
+         || InpPersoBande || InpPersoCassure || InpPersoBougie))
+      {
+         Print("Stratégie personnelle sans condition : test refusé");
+         return INIT_PARAMETERS_INCORRECT;
+      }
+      g_hPersoRsi = iRSI(_Symbol, _Period, InpPersoRsiPeriode, PRICE_CLOSE);
+      g_hMacd     = iMACD(_Symbol, _Period, InpPersoMacdRapide, InpPersoMacdLente, InpPersoMacdSignal, PRICE_CLOSE);
+      g_hBandes   = iBands(_Symbol, _Period, InpPersoBandePeriode, 0, InpPersoBandeEcart, PRICE_CLOSE);
+      // MetaTrader lisse la ligne de signal avec une moyenne simple. La plupart des
+      // autres logiciels utilisent une moyenne exponentielle : le robot fait comme eux.
+      if(g_hMacd != INVALID_HANDLE)
+         g_hMacdSignal = iMA(_Symbol, _Period, InpPersoMacdSignal, 0, MODE_EMA, g_hMacd);
+      if(g_hPersoRsi == INVALID_HANDLE || g_hMacd == INVALID_HANDLE || g_hMacdSignal == INVALID_HANDLE || g_hBandes == INVALID_HANDLE)
+      {
+         Print("Impossible de créer les indicateurs de la stratégie personnelle");
+         return INIT_FAILED;
+      }
+   }
    g_trade.SetExpertMagicNumber(InpMagic);
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_plusHaut = AccountInfoDouble(ACCOUNT_BALANCE);
@@ -179,16 +224,23 @@ void OnDeinit(const int reason)
    IndicatorRelease(g_hFiltreRsi);
    if(g_hSup != INVALID_HANDLE)
       IndicatorRelease(g_hSup);
+   if(InpSetup == SETUP_PERSO)
+   {
+      IndicatorRelease(g_hPersoRsi);
+      IndicatorRelease(g_hMacdSignal);
+      IndicatorRelease(g_hMacd);
+      IndicatorRelease(g_hBandes);
+   }
 }
 
 //+------------------------------------------------------------------+
 //| Petits outils                                                    |
 //+------------------------------------------------------------------+
-// Lit un indicateur (décalage 1 = dernière bougie fermée)
-bool Lire(const int poignee, const int decalage, double &valeur)
+// Lit un indicateur (décalage 1 = dernière bougie fermée ; ligne = numéro de la courbe s'il en a plusieurs)
+bool Lire(const int poignee, const int decalage, double &valeur, const int ligne = 0)
 {
    double tampon[1];
-   if(CopyBuffer(poignee, 0, decalage, 1, tampon) != 1)
+   if(CopyBuffer(poignee, ligne, decalage, 1, tampon) != 1)
       return false;
    valeur = tampon[0];
    return true;
@@ -386,6 +438,99 @@ bool SetupNiveaux(const int sens, Signal &s)
    return false;
 }
 
+// Vrai si, à la bougie i, une courbe passe du bon côté d'une autre (au-dessus pour un achat)
+bool Croise(const int sens, const double avant, const double apres, const double repereAvant, const double repereApres)
+{
+   return sens * (avant - repereAvant) <= 0 && sens * (apres - repereApres) > 0;
+}
+
+// Conditions de la stratégie personnelle, vérifiées sur la bougie i.
+// Pour en ajouter une : un numéro ici, une ligne dans ConditionActive, un réglage dans web/reglages.json.
+#define NB_CONDITIONS 7
+bool ConditionActive(const int numero)
+{
+   switch(numero)
+   {
+      case 0: return InpPersoCroise;
+      case 1: return InpPersoTouche;
+      case 2: return InpPersoRsi;
+      case 3: return InpPersoMacd;
+      case 4: return InpPersoBande;
+      case 5: return InpPersoCassure;
+      case 6: return InpPersoBougie;
+   }
+   return false;
+}
+
+bool ConditionVraie(const int numero, const int sens, const int i)
+{
+   double a, b, c, d;
+   if(numero == 0)      // la moyenne rapide passe du bon côté de la lente
+      return Lire(g_hRapide, i + 1, a) && Lire(g_hRapide, i, b) && Lire(g_hLente, i + 1, c) && Lire(g_hLente, i, d)
+             && Croise(sens, a, b, c, d);
+   if(numero == 1)      // le prix touche la moyenne rapide, puis clôture du bon côté
+      return Lire(g_hRapide, i, a) && sens * (Extreme(sens, i) - a) <= 0 && sens * (Cloture(i) - a) > 0;
+   if(numero == 2)      // le RSI repasse son seuil
+   {
+      double seuil = sens > 0 ? InpPersoRsiSeuil : 100.0 - InpPersoRsiSeuil;
+      return Lire(g_hPersoRsi, i + 1, a) && Lire(g_hPersoRsi, i, b) && Croise(sens, a, b, seuil, seuil);
+   }
+   if(numero == 3)      // le MACD passe du bon côté de sa ligne de signal
+      return Lire(g_hMacd, i + 1, a) && Lire(g_hMacd, i, b) && Lire(g_hMacdSignal, i + 1, c) && Lire(g_hMacdSignal, i, d)
+             && Croise(sens, a, b, c, d);
+   if(numero == 4)      // Bollinger : retour dans les bandes, ou sortie dans le sens du trade
+   {
+      int cote  = (InpPersoBandeMode == SR_REBOND) ? -sens : sens;
+      int ligne = cote > 0 ? 1 : 2;              // 1 = bande haute, 2 = bande basse
+      return Lire(g_hBandes, i + 1, a, ligne) && Lire(g_hBandes, i, b, ligne)
+             && Croise(sens, Cloture(i + 1), Cloture(i), a, b);
+   }
+   if(numero == 5)      // clôture au-delà de tout ce qui a été fait sur les N bougies précédentes
+   {
+      for(int j = i + 1; j <= i + InpPersoCassureN; j++)
+         if(sens * (Cloture(i) - Extreme(-sens, j)) <= 0)
+            return false;
+      return true;
+   }
+   // 6. Figure en bougies
+   if(InpPersoFigure == FIGURE_ENGLOBANTE)       // la bougie efface tout le corps de la précédente, qui allait à l'inverse
+      return sens * (Cloture(i + 1) - Ouvre(i + 1)) < 0 && sens * (Cloture(i) - Ouvre(i)) > 0
+             && sens * (Cloture(i) - Ouvre(i + 1)) > 0;
+   double corps  = sens > 0 ? MathMin(Ouvre(i), Cloture(i)) : MathMax(Ouvre(i), Cloture(i));
+   double taille = Haut(i) - Bas(i);             // longue mèche : au moins deux tiers de la bougie
+   return taille > 0 && sens * (corps - Extreme(sens, i)) >= taille * 2.0 / 3.0;
+}
+
+// Vrai si chaque condition cochée est apparue au moins une fois dans les N bougies qui finissent à la bougie i
+bool ConditionsReunies(const int sens, const int i)
+{
+   for(int n = 0; n < NB_CONDITIONS; n++)
+   {
+      if(!ConditionActive(n))
+         continue;
+      bool vue = false;
+      for(int j = i; j < i + InpPersoDelai && !vue; j++)
+         vue = ConditionVraie(n, sens, j);
+      if(!vue)
+         return false;
+   }
+   return true;
+}
+
+// 5. Stratégie personnelle : signal sur la bougie où toutes les conditions cochées viennent d'être réunies
+bool SetupPerso(const int sens, Signal &s)
+{
+   if(!ConditionsReunies(sens, 1) || ConditionsReunies(sens, 2))
+      return false;
+   double atr;
+   if(!Lire(g_hAtr, 1, atr))
+      return false;
+   s.limite = InpPersoRetrait > 0;
+   s.entree = s.limite ? Cloture(1) - sens * InpPersoRetrait * atr : (sens > 0 ? Ask() : Bid());
+   s.repere = ExtremeRecent(sens, InpBarresPlusBas);
+   return true;
+}
+
 bool ChercherSignal(const int sens, Signal &s)
 {
    if(!SensAutorise(sens) || !TendanceSuperieure(sens) || !FiltreRsi(sens) || !FiltreVolume())
@@ -400,6 +545,7 @@ bool ChercherSignal(const int sens, Signal &s)
       case SETUP_ZONES: trouve = SetupZones(sens, s);   break;
       case SETUP_RSI:   trouve = SetupRsi(sens, s);     break;
       case SETUP_SR:    trouve = SetupNiveaux(sens, s); break;
+      case SETUP_PERSO: trouve = SetupPerso(sens, s);   break;
    }
    s.sens = trouve ? sens : 0;
    return trouve;

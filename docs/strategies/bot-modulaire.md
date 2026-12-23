@@ -27,6 +27,25 @@ Les ventes suivent exactement les mêmes règles à l'envers.
 
 Un vide ou une zone expire après 30 bougies. Par défaut, les quatre derniers setups ne prennent que les trades dans le sens de la tendance.
 
+## La stratégie personnelle
+
+L'utilisateur coche ses conditions. Toutes doivent apparaître en 3 bougies au plus (réglable). Le signal tombe sur la bougie où la dernière arrive, et les filtres sont vérifiés à ce moment-là.
+
+| Condition | Achat | Vente |
+| --- | --- | --- |
+| Les moyennes se croisent | La moyenne rapide passe au-dessus de la lente | Elle passe en dessous |
+| Rebond sur la moyenne rapide | Le prix la touche et clôture au-dessus | Il la touche et clôture en dessous |
+| RSI | Il repasse au-dessus du seuil (30 au départ) | Il repasse sous 100 moins le seuil |
+| MACD 12, 26, 9 | Il passe au-dessus de sa ligne de signal | Il passe en dessous |
+| Bollinger, 20 bougies, 2 écarts types | La clôture repasse au-dessus de la bande basse, ou sort par la bande haute | Bandes inversées |
+| Cassure | Clôture au-dessus du plus haut des 20 bougies précédentes | Clôture sous le plus bas |
+| Englobante | Bougie en hausse qui clôture au-dessus de l'ouverture de la précédente, qui baissait | L'inverse |
+| Longue mèche | Mèche basse d'au moins deux tiers de la bougie | Mèche haute |
+
+L'entrée est immédiate, ou en attente à un prix plus favorable, mesuré en ATR. Le stop se place derrière l'extrême récent, comme pour le setup RSI. La ligne de signal du MACD est une moyenne exponentielle : celle affichée par MetaTrader est une moyenne simple, donc un peu différente.
+
+Une règle impossible à composer ainsi se décrit dans la page **Setups**.
+
 ## Les filtres
 
 Un filtre ne crée aucun signal : il en écarte. Tous se cumulent, et aucun n'est actif par défaut, sauf dans le modèle « Tendance, repli et RSI ».
