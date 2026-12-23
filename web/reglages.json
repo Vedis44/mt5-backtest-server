@@ -19,6 +19,7 @@
 ],
 "modeles": [
   {"id": "repli", "n": "Tendance et repli", "d": "Le marché avance, le prix revient sur sa moyenne rapide, le bot entre dans le sens de la tendance.", "r": {}},
+  {"id": "repli-rsi", "n": "Tendance, repli et RSI", "d": "Moyennes 50 et 200, comme « Tendance et repli », avec deux filtres : la tendance de fond sur 1 jour, et un RSI sous 70.", "r": {"tendanceSup": "D1", "filtreRsi": true}},
   {"id": "fvg", "n": "FVG", "d": "Un mouvement rapide laisse un vide dans les prix. Le bot entre quand le prix revient dedans.", "r": {"setup": "fvg"}},
   {"id": "zones", "n": "Supply et demand", "d": "Le bot repère la dernière bougie avant un fort départ et entre au premier retour sur cette zone.", "r": {"setup": "zones"}},
   {"id": "rsi", "n": "RSI", "d": "Le RSI mesure la vitesse du mouvement. Le bot entre quand il ressort d’une zone extrême.", "r": {"setup": "rsi"}},
@@ -48,7 +49,13 @@
   {"t": "n", "k": "emaRapide", "l": "Moyenne rapide", "u": "bougies", "d": 50, "min": 2, "max": 500, "pas": 1, "h": "", "mql": "InpEmaRapide"},
   {"t": "n", "k": "emaLente", "l": "Moyenne lente", "u": "bougies", "d": 200, "min": 5, "max": 1000, "pas": 1, "h": "La tendance monte quand la rapide est au-dessus.", "mql": "InpEmaLente"},
   {"t": "n", "k": "pente", "l": "Pente mesurée sur", "u": "bougies", "d": 5, "min": 1, "max": 100, "pas": 1, "h": "La moyenne rapide doit avancer sur cette durée.", "mql": "InpPenteBarres", "setup": ["repli"], "av": 1},
-  {"t": "l", "k": "tendanceSup", "l": "Vérifier la tendance de fond sur", "d": "non", "v": [["non", "Non", 0], ["H4", "4 heures", 16388], ["D1", "1 jour", 16408]], "h": "", "mql": "InpTendanceSup", "av": 1},
+  {"t": "l", "k": "tendanceSup", "l": "Suivre aussi la tendance de fond, sur", "d": "non", "v": [["non", "Non", 0], ["H4", "4 heures", 16388], ["D1", "1 jour", 16408]], "h": "Achat au-dessus de la moyenne lente de cette bougie plus longue, vente en dessous.", "mql": "InpTendanceSup"},
+  {"t": "c", "k": "filtreRsi", "l": "Filtrer avec le RSI", "h": "Le RSI, de 0 à 100, mesure la vitesse du mouvement. Pour une vente, les limites sont inversées.", "d": false, "setup": ["repli", "fvg", "zones", "niveaux"], "mql": "InpFiltreRsi"},
+  {"t": "n", "k": "frsiPeriode", "l": "Période du RSI", "u": "bougies", "d": 14, "min": 2, "max": 100, "pas": 1, "h": "", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux"], "mql": "InpFiltreRsiPeriode"},
+  {"t": "n", "k": "frsiMin", "l": "Acheter si le RSI dépasse", "u": "", "d": 0, "min": 0, "max": 99, "pas": 1, "h": "50 = seulement si le mouvement monte déjà. 0 = pas de minimum.", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux"], "mql": "InpFiltreRsiMin"},
+  {"t": "n", "k": "frsiMax", "l": "Et s'il reste sous", "u": "", "d": 70, "min": 1, "max": 100, "pas": 1, "h": "70 = pas d'achat quand le prix a monté trop vite.", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux"], "mql": "InpFiltreRsiMax"},
+  {"t": "c", "k": "filtreVolume", "l": "Exiger un volume suffisant", "h": "Écarte les signaux donnés dans un marché trop calme. Sur le forex, MetaTrader compte les changements de prix, pas les vrais échanges.", "d": false, "mql": null},
+  {"t": "n", "k": "volumeMin", "l": "Volume minimal", "u": "× la moyenne", "d": 1, "min": 0.1, "max": 10, "pas": 0.1, "h": "Bougie du signal, comparée aux 20 précédentes.", "si": "filtreVolume", "mql": "InpVolumeMin", "off": 0},
   {"t": "n", "k": "expiration", "l": "Annuler l'ordre après", "u": "heures", "d": 12, "min": 1, "max": 1000, "pas": 1, "h": "Si le prix n'est pas venu le toucher.", "mql": "InpExpirationHeures", "setup": ["repli", "fvg", "zones"], "av": 1}
 ]},
 {"id": "sortie", "n": "Stop et objectif", "f": [

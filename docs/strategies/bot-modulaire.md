@@ -27,6 +27,22 @@ Les ventes suivent exactement les mêmes règles à l'envers.
 
 Un vide ou une zone expire après 30 bougies. Par défaut, les quatre derniers setups ne prennent que les trades dans le sens de la tendance.
 
+## Les filtres
+
+Un filtre ne crée aucun signal : il en écarte. Tous se cumulent, et aucun n'est actif par défaut, sauf dans le modèle « Tendance, repli et RSI ».
+
+| Filtre | Un achat est gardé si | Une vente est gardée si |
+| --- | --- | --- |
+| Tendance de fond (4 heures ou 1 jour) | La clôture y est au-dessus de l'EMA lente | La clôture y est en dessous |
+| RSI | Le RSI est entre les deux limites, 0 et 70 au départ | Limites inversées autour de 50 : entre 30 et 100 |
+| Volume | La bougie du signal fait au moins 1 × le volume moyen des 20 précédentes | Même règle |
+
+Le filtre RSI ne s'applique pas au setup RSI. Sur le forex, le volume de MetaTrader compte les changements de prix, pas les quantités échangées.
+
+## Le levier
+
+Le levier se choisit dans la fenêtre de test, de 1:1 à 1:100. Il réduit l'argent bloqué par une position. Il ne grossit pas les gains à lui seul : la taille vient du risque par trade. Un levier trop faible peut empêcher d'ouvrir une position.
+
 ## Règles communes
 
 - Une seule position à la fois, deux entrées par jour au plus.

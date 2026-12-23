@@ -16,7 +16,7 @@
 //| Une seule position à la fois. Backtest uniquement.                |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.10"
+#property version   "1.20"
 #property description "Robot modulaire de backtest, réglé par la page web"
 
 #include <Trade\Trade.mqh>
@@ -47,6 +47,13 @@ input int             InpEmaLente         = 200;           // Moyenne lente (bou
 input int             InpPenteBarres      = 5;             // Pente mesurée sur N bougies
 input bool            InpFiltreTendance   = true;          // Setups 1 à 4 : suivre la tendance
 input ENUM_TIMEFRAMES InpTendanceSup      = PERIOD_CURRENT;// Tendance sur une bougie plus longue (CURRENT = non)
+
+input group "Filtres RSI et volume"
+input bool            InpFiltreRsi        = false;         // Filtrer avec le RSI (sauf setup 3)
+input int             InpFiltreRsiPeriode = 14;            // Période de ce RSI
+input double          InpFiltreRsiMin     = 0;             // Achat si le RSI dépasse (vente : inversé)
+input double          InpFiltreRsiMax     = 70;            // Achat si le RSI reste sous (vente : inversé)
+input double          InpVolumeMin        = 0;             // Volume minimal (x moyenne des 20 bougies, 0 = non)
 
 input group "Setups 1 à 4"
 input double          InpFvgTaille        = 0.5;           // FVG : taille minimale (x ATR)
@@ -109,6 +116,7 @@ struct Signal
 CTrade   g_trade;
 int      g_hRapide = INVALID_HANDLE, g_hLente = INVALID_HANDLE;
 int      g_hAtr    = INVALID_HANDLE, g_hRsi   = INVALID_HANDLE, g_hSup = INVALID_HANDLE;
+int      g_hFiltreRsi = INVALID_HANDLE;
 datetime g_derniereBougieAnalysee = 0;  // dernière bougie où un signal a été cherché
 datetime g_derniereBougieSuivie   = 0;  // dernière bougie où la position a été suivie
 int      g_jourCourant = -1;            // jour (AAAAMMJJ) des compteurs
@@ -147,10 +155,11 @@ int OnInit()
    g_hLente  = iMA(_Symbol, _Period, InpEmaLente,  0, MODE_EMA, PRICE_CLOSE);
    g_hAtr    = iATR(_Symbol, _Period, InpAtrPeriode);
    g_hRsi    = iRSI(_Symbol, _Period, InpRsiPeriode, PRICE_CLOSE);
+   g_hFiltreRsi = iRSI(_Symbol, _Period, InpFiltreRsiPeriode, PRICE_CLOSE);
    if(InpTendanceSup != PERIOD_CURRENT)
       g_hSup = iMA(_Symbol, InpTendanceSup, InpEmaLente, 0, MODE_EMA, PRICE_CLOSE);
    if(g_hRapide == INVALID_HANDLE || g_hLente == INVALID_HANDLE || g_hAtr == INVALID_HANDLE
-      || g_hRsi == INVALID_HANDLE || (InpTendanceSup != PERIOD_CURRENT && g_hSup == INVALID_HANDLE))
+      || g_hRsi == INVALID_HANDLE || g_hFiltreRsi == INVALID_HANDLE || (InpTendanceSup != PERIOD_CURRENT && g_hSup == INVALID_HANDLE))
    {
       Print("Impossible de créer les indicateurs");
       return INIT_FAILED;
@@ -167,6 +176,7 @@ void OnDeinit(const int reason)
    IndicatorRelease(g_hLente);
    IndicatorRelease(g_hAtr);
    IndicatorRelease(g_hRsi);
+   IndicatorRelease(g_hFiltreRsi);
    if(g_hSup != INVALID_HANDLE)
       IndicatorRelease(g_hSup);
 }
@@ -225,6 +235,30 @@ bool TendanceSuperieure(const int sens)
    if(!Lire(g_hSup, 1, lente))
       return false;
    return sens * (iClose(_Symbol, InpTendanceSup, 1) - lente) > 0;
+}
+
+// Filtre RSI : pour une vente, les limites sont prises en miroir autour de 50
+bool FiltreRsi(const int sens)
+{
+   if(!InpFiltreRsi || InpSetup == SETUP_RSI)
+      return true;
+   double r;
+   if(!Lire(g_hFiltreRsi, 1, r))
+      return false;
+   if(sens < 0)
+      r = 100.0 - r;
+   return r >= InpFiltreRsiMin && r <= InpFiltreRsiMax;
+}
+
+// Filtre de volume : bougie du signal comparée à la moyenne des 20 précédentes
+bool FiltreVolume()
+{
+   if(InpVolumeMin <= 0)
+      return true;
+   double somme = 0;
+   for(int i = 2; i <= 21; i++)
+      somme += (double)iVolume(_Symbol, _Period, i);
+   return (double)iVolume(_Symbol, _Period, 1) >= InpVolumeMin * somme / 20.0;
 }
 
 //+------------------------------------------------------------------+
@@ -354,7 +388,7 @@ bool SetupNiveaux(const int sens, Signal &s)
 
 bool ChercherSignal(const int sens, Signal &s)
 {
-   if(!SensAutorise(sens) || !TendanceSuperieure(sens))
+   if(!SensAutorise(sens) || !TendanceSuperieure(sens) || !FiltreRsi(sens) || !FiltreVolume())
       return false;
    if(InpSetup != SETUP_REPLI && InpFiltreTendance && !Tendance(sens))
       return false;

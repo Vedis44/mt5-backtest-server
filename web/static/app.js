@@ -77,7 +77,7 @@ function pageBots() {
 }
 function listeBots(bots) {
   return `<div class="bots">${bots.map(b => {
-    const ts = testsDe(b.id), t = ts.find(x => x.etat === "termine" && x.role === "reglage"), n = ts.filter(enCours).length;
+    const ts = testsDe(b.id), t = ts.find(x => x.etat === "termine" && x.role === "reglage" && x.config.symbole === b.params.symbole), n = ts.filter(enCours).length;
     return `<div class="bot"><div><h2><a href="#/bot/${b.id}">${esc(b.nom)}</a></h2><small>${esc(resumeBot(b.params))}</small></div>
       ${t && t.resume.trades ? mini(t.resume) : "<span></span>"}
       <div class="res">${n ? `<span class="gros">${n} test${n > 1 ? "s" : ""} en cours</span>` : t ? `<a href="#/test/${t.id}"><span class="gros">${signe(t.resume.net_pct)} %</span></a><small>${t.resume.trades} trades, baisse maximale ${nb(t.resume.baisse)} %, ${esc(t.config.symbole)}</small>` : `<small>Pas encore testé</small>`}</div>
@@ -237,6 +237,7 @@ function pageTest(t) {
   <div class="deux"><section><h2>Par sens et par sortie</h2>${barres([...Object.entries(t.stats.sens).map(([k, v]) => [k === "achat" ? "Achats" : "Ventes", v]), ...Object.entries(t.stats.raisons).map(([k, v]) => [SORTIES[k] || k, v])])}</section>
   <section><h2>Par jour d'entrée</h2>${barres(JOURS.map((n, i) => [n, t.stats.jours[i]]).filter(x => x[1]))}</section></div>
   <section class="bloc"><h2>Par heure d'entrée, heure du serveur</h2>${barres(Array.from({length: 24}, (_, h) => [h + " h", t.stats.heures[h]]).filter(x => x[1]))}</section>
+  ${aMoi(b) && t.role !== "verification" ? `<section class="bloc"><h2>Et avec un autre risque ?</h2><p>Le bot est retesté sur la même période, avec ses réglages actuels et plusieurs risques par trade. Plus de risque grossit les gains comme les pertes : un bot qui perd perdra seulement plus vite.</p><button class="b" data-a="varier" data-id="${t.id}">Essayer d'autres valeurs</button></section>` : ""}
   ${reglagesUtilises(t)}
   <section class="bloc"><h2>Trades</h2>${t.graphiques ? `<p class="doux">Choisissez un trade pour voir son graphique.</p>` : ""}<div class="scroll"><table><thead><tr><th>Ouvert le</th><th>Fermé le</th><th>Sens</th><th class="n">Lots</th><th class="n">Entrée</th><th class="n">Sortie</th><th>Raison</th><th class="n">Résultat</th></tr></thead><tbody id="trades"></tbody></table></div><button class="b" data-a="toustrades" style="margin-top:14px" ${t.liste.length > 50 ? "" : "hidden"}>Voir les ${t.liste.length} trades</button> <a class="b" href="/api/tests/${t.id}/trades.csv" download style="margin-top:14px">Exporter vers Excel</a></section>`;
 }
@@ -381,8 +382,8 @@ function pageAcces(d) {
 
 /* ---------------- Fenêtre « Tester » ---------------- */
 
-function ouvrirTest(b) {
-  const p = b.params, a = new Date(), iso = d => d.toISOString().slice(0, 10), m = JSON.parse(localStorage.getItem("test") || "{}");
+function ouvrirTest(b, essai) {
+  const p = b.params, a = new Date(), iso = d => d.toISOString().slice(0, 10), m = essai ? {...essai.config, verification: false} : JSON.parse(localStorage.getItem("test") || "{}");
   // Cinq années complètes jusqu'au dernier mois terminé
   const au = m.au || iso(new Date(Date.UTC(a.getFullYear(), a.getMonth(), 0))), du = m.du || `${+au.slice(0, 4) - 5}${au.slice(4, 8)}01`;
   const variables = Object.values(champs).filter(f => f.t === "n" && actif(f, p));
@@ -394,7 +395,7 @@ function ouvrirTest(b) {
    <label class="case"><input type="checkbox" name="verification" ${m.verification === false ? "" : "checked"}><span>Garder les derniers 30 % de côté<small>Le bot y passe un second test, avec les mêmes réglages. S'il n'y gagne plus, il était trop ajusté au passé.</small></span></label>
    <fieldset><legend>Précision</legend><div class="seg"><label><input type="radio" name="modele" value="1" ${m.modele === 4 ? "" : "checked"}><span>Rapide</span></label><label><input type="radio" name="modele" value="4" ${m.modele === 4 ? "checked" : ""}><span>Prix réels, plus lent</span></label></div></fieldset>
    <fieldset><legend>Tester aussi sur</legend><div class="rang">${champs.symbole.v.filter(s => s !== p.symbole).map(s => `<label class="case"><input type="checkbox" name="symboles" value="${s}"><span>${s}</span></label>`).join("")}</div></fieldset>
-   <details><summary>Essayer plusieurs valeurs d'un ou deux réglages</summary>${["", "2"].map(n => `<div class="grille" style="margin-bottom:14px"><div class="f"><label for="vk${n}">${n ? "Second réglage (facultatif)" : "Réglage"}</label><select id="vk${n}" name="vk${n}">${variables.map((f, i) => `<option value="${f.k}" ${f.k === (n ? "stopMin" : "ratio") ? "selected" : ""}>${esc(f.l)} (actuel : ${nb(p[f.k])})</option>`).join("")}</select></div><div class="f"><label for="vv${n}">Valeurs</label><input id="vv${n}" name="vv${n}" placeholder="${n ? "1 ; 1,5 ; 2" : "1,5 ; 2 ; 3"}"></div></div>`).join("")}<small>Séparez les valeurs par un point-virgule. Avec deux réglages, toutes les combinaisons sont testées, 36 au plus.</small></details>
+   <details ${essai ? "open" : ""}><summary>Essayer plusieurs valeurs d'un ou deux réglages</summary>${["", "2"].map(n => `<div class="grille" style="margin-bottom:14px"><div class="f"><label for="vk${n}">${n ? "Second réglage (facultatif)" : "Réglage"}</label><select id="vk${n}" name="vk${n}">${variables.map((f, i) => `<option value="${f.k}" ${f.k === (n ? "stopMin" : essai ? "risque" : "ratio") ? "selected" : ""}>${esc(f.l)} (actuel : ${nb(p[f.k])})</option>`).join("")}</select></div><div class="f"><label for="vv${n}">Valeurs</label><input id="vv${n}" name="vv${n}" placeholder="${n ? "1 ; 1,5 ; 2" : "1,5 ; 2 ; 3"}" value="${essai && !n ? "0,5 ; 1 ; 2 ; 3 ; 5" : ""}"></div></div>`).join("")}<small>Séparez les valeurs par un point-virgule. Avec deux réglages, toutes les combinaisons sont testées, 36 au plus.</small></details>
    <div class="rang"><button class="b p">Lancer le test</button><button type="button" class="b lien" data-a="fermer">Annuler</button></div></form>`;
   dlg.showModal();
 }
@@ -517,6 +518,7 @@ const actions = {
   },
   toustrades(_, el) { $("#trades").innerHTML = lignesTrades(trades); el.hidden = true; },
   trade: i => ouvrirTrade(+i),
+  varier(id) { const t = etat.tests.find(x => x.id === id); ouvrirTest(bot(t.bot), t); },
   trier(k) { tri = {k, s: tri.k === k ? -tri.s : -1}; afficher(true); },
 };
 // La copie directe est refusée par le navigateur en HTTP : ancienne méthode en secours

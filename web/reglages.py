@@ -68,6 +68,8 @@ def verifier(recus):
         raise ReglageInvalide("La moyenne lente doit être plus longue que la rapide.")
     if params["stopMax"] < params["stopMin"]:
         raise ReglageInvalide("Le stop maximal doit dépasser le stop minimal.")
+    if params["frsiMax"] <= params["frsiMin"]:
+        raise ReglageInvalide("Le plafond du RSI doit dépasser son minimum.")
     if params["horaire"] and params["hDebut"] >= params["hFin"]:
         raise ReglageInvalide("L'heure de début doit précéder l'heure de fin.")
     return params
@@ -75,6 +77,7 @@ def verifier(recus):
 
 def vers_mql(params):
     """Traduit les réglages en paramètres du robot : {nom InpXxx: texte}."""
+    params = {**defauts(), **params}      # test lancé avant l'ajout d'un réglage
     sortie = {}
     for cle, champ in CHAMPS.items():
         if not champ.get("mql"):

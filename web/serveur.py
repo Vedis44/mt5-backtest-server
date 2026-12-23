@@ -475,6 +475,10 @@ def preparer():
     admin = next((n for n, c in utilisateurs.lire().items() if c["admin"]), None)
     if admin:
         base.attribuer_bots_sans_auteur(admin)
+    # Un réglage ajouté par une mise à jour prend sa valeur de départ dans les bots déjà créés
+    for b in base.bots():
+        if reglages.CHAMPS.keys() - b["params"].keys():
+            base.modifier_bot(b["id"], b["nom"], {**reglages.defauts(), **b["params"]}, b["notes"])
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=200_000,
                       PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 
