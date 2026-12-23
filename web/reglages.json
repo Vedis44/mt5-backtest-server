@@ -1,0 +1,79 @@
+{
+"criteres": {"trades": 100, "facteur": 1.3, "baisse": 15, "facteurVerif": 1.1},
+"modeles": [
+  {"id": "repli", "n": "Tendance et repli", "d": "Le marché avance, le prix revient sur sa moyenne rapide, le bot entre dans le sens de la tendance.", "r": {}},
+  {"id": "fvg", "n": "FVG", "d": "Un mouvement rapide laisse un vide dans les prix. Le bot entre quand le prix revient dedans.", "r": {"setup": "fvg"}},
+  {"id": "zones", "n": "Supply et demand", "d": "Le bot repère la dernière bougie avant un fort départ et entre au premier retour sur cette zone.", "r": {"setup": "zones"}},
+  {"id": "rsi", "n": "RSI", "d": "Le RSI mesure la vitesse du mouvement. Le bot entre quand il ressort d’une zone extrême.", "r": {"setup": "rsi"}},
+  {"id": "niveaux", "n": "Supports et résistances", "d": "Le bot joue le rebond sur un ancien creux ou sommet, ou sa cassure.", "r": {"setup": "niveaux"}},
+  {"id": "origine", "n": "Réglages de kraken_bot.py", "d": "Les valeurs du fichier du collègue : achats seulement, stop en pourcentage, sans levier. Ce modèle sert aussi à vérifier l'installation.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
+],
+"sections": [
+{"id": "marche", "n": "Marché", "f": [
+  {"t": "s", "k": "symbole", "l": "Symbole", "d": "EURUSD", "v": ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"], "h": "Nom exact dans MetaTrader. XAUUSD est l'or en dollars."},
+  {"t": "l", "k": "periode", "l": "Une bougie dure", "d": "H1", "v": [["M5", "5 minutes"], ["M15", "15 minutes"], ["M30", "30 minutes"], ["H1", "1 heure"], ["H4", "4 heures"], ["D1", "1 jour"]], "h": "", "mql": null},
+  {"t": "l", "k": "sens", "l": "Sens des trades", "d": "deux", "v": [["achats", "Achats", 0], ["ventes", "Ventes", 1], ["deux", "Les deux", 2]], "h": "", "mql": "InpSens"}
+]},
+{"id": "entree", "n": "Entrée", "f": [
+  {"t": "l", "k": "setup", "l": "Setup", "d": "repli", "v": [["repli", "Tendance et repli", 0], ["fvg", "FVG", 1], ["zones", "Supply et demand", 2], ["rsi", "RSI", 3], ["niveaux", "Supports et résistances", 4]], "h": "", "mql": "InpSetup"},
+  {"t": "n", "k": "fvgTaille", "l": "Taille minimale du vide", "u": "× ATR", "d": 0.5, "min": 0.05, "max": 10, "pas": 0.05, "h": "L'ATR est l'amplitude moyenne d'une bougie.", "mql": "InpFvgTaille", "setup": ["fvg"]},
+  {"t": "n", "k": "fvgEntree", "l": "Profondeur de l’entrée", "u": "% du vide", "d": 0, "min": 0, "max": 100, "pas": 5, "h": "0 = au bord, 50 = au milieu.", "mql": "InpFvgEntree", "setup": ["fvg"]},
+  {"t": "n", "k": "zoneImpulsion", "l": "Force du départ", "u": "× ATR", "d": 1.5, "min": 0.2, "max": 10, "pas": 0.1, "h": "Taille de la bougie qui quitte la zone.", "mql": "InpZoneImpulsion", "setup": ["zones"]},
+  {"t": "n", "k": "validite", "l": "Durée de vie", "u": "bougies", "d": 30, "min": 1, "max": 300, "pas": 1, "h": "Au-delà, le vide ou la zone ne compte plus.", "mql": "InpValidite", "setup": ["fvg", "zones"]},
+  {"t": "n", "k": "rsiPeriode", "l": "Période du RSI", "u": "bougies", "d": 14, "min": 2, "max": 100, "pas": 1, "h": "", "mql": "InpRsiPeriode", "setup": ["rsi"]},
+  {"t": "n", "k": "rsiBas", "l": "Seuil bas", "u": "", "d": 30, "min": 1, "max": 49, "pas": 1, "h": "Achat quand le RSI repasse au-dessus.", "mql": "InpRsiBas", "setup": ["rsi"]},
+  {"t": "n", "k": "rsiHaut", "l": "Seuil haut", "u": "", "d": 70, "min": 51, "max": 99, "pas": 1, "h": "Vente quand le RSI repasse en dessous.", "mql": "InpRsiHaut", "setup": ["rsi"]},
+  {"t": "l", "k": "srMode", "l": "Sur le niveau", "d": "rebond", "v": [["rebond", "Jouer le rebond", 0], ["cassure", "Jouer la cassure", 1]], "h": "", "mql": "InpSrMode", "setup": ["niveaux"]},
+  {"t": "n", "k": "srPivot", "l": "Bougies de chaque côté", "u": "bougies", "d": 5, "min": 1, "max": 30, "pas": 1, "h": "Plus il y en a, plus le niveau est marqué.", "mql": "InpSrPivot", "setup": ["niveaux"]},
+  {"t": "n", "k": "srProfondeur", "l": "Chercher les niveaux sur", "u": "bougies", "d": 100, "min": 10, "max": 500, "pas": 10, "h": "", "mql": "InpSrProfondeur", "setup": ["niveaux"], "av": 1},
+  {"t": "n", "k": "srTolerance", "l": "Tolérance autour du niveau", "u": "× ATR", "d": 0.25, "min": 0, "max": 3, "pas": 0.05, "h": "", "mql": "InpSrTolerance", "setup": ["niveaux"], "av": 1},
+  {"t": "c", "k": "filtreTendance", "l": "Suivre seulement la tendance", "h": "Achats en tendance haussière, ventes en tendance baissière.", "d": true, "mql": "InpFiltreTendance", "setup": ["fvg", "zones", "rsi", "niveaux"]},
+  {"t": "n", "k": "emaRapide", "l": "Moyenne rapide", "u": "bougies", "d": 50, "min": 2, "max": 500, "pas": 1, "h": "", "mql": "InpEmaRapide"},
+  {"t": "n", "k": "emaLente", "l": "Moyenne lente", "u": "bougies", "d": 200, "min": 5, "max": 1000, "pas": 1, "h": "La tendance monte quand la rapide est au-dessus.", "mql": "InpEmaLente"},
+  {"t": "n", "k": "pente", "l": "Pente mesurée sur", "u": "bougies", "d": 5, "min": 1, "max": 100, "pas": 1, "h": "La moyenne rapide doit avancer sur cette durée.", "mql": "InpPenteBarres", "setup": ["repli"], "av": 1},
+  {"t": "l", "k": "tendanceSup", "l": "Vérifier la tendance de fond sur", "d": "non", "v": [["non", "Non", 0], ["H4", "4 heures", 16388], ["D1", "1 jour", 16408]], "h": "", "mql": "InpTendanceSup", "av": 1},
+  {"t": "n", "k": "expiration", "l": "Annuler l'ordre après", "u": "heures", "d": 12, "min": 1, "max": 1000, "pas": 1, "h": "Si le prix n'est pas venu le toucher.", "mql": "InpExpirationHeures", "setup": ["repli", "fvg", "zones"], "av": 1}
+]},
+{"id": "sortie", "n": "Stop et objectif", "f": [
+  {"t": "l", "k": "stopUnite", "l": "Mesurer le stop en", "d": "atr", "v": [["pct", "Pourcentage du prix", 0], ["atr", "ATR", 1]], "h": "L'ATR s'adapte au marché : mieux pour comparer le forex et l'or.", "mql": "InpStopUnite"},
+  {"t": "n", "k": "stopMin", "l": "Stop minimal", "u": "", "d": 1.5, "min": 0.05, "max": 50, "pas": 0.05, "h": "Le stop n'est jamais plus proche que cela.", "mql": "InpStopMin"},
+  {"t": "n", "k": "stopMax", "l": "Stop maximal", "u": "", "d": 4, "min": 0.05, "max": 50, "pas": 0.05, "h": "Au-delà, le bot ne prend pas le trade.", "mql": "InpStopMax"},
+  {"t": "n", "k": "ratio", "l": "Objectif", "u": "× le risque", "d": 2, "min": 0.2, "max": 20, "pas": 0.1, "h": "2 = viser un gain deux fois plus grand que la perte.", "mql": "InpRatioGainRisque"},
+  {"t": "n", "k": "barresBas", "l": "Stop derrière l'extrême des", "u": "bougies", "d": 10, "min": 1, "max": 200, "pas": 1, "h": "Plus bas pour un achat, plus haut pour une vente.", "mql": "InpBarresPlusBas", "setup": ["repli", "rsi", "niveaux"], "av": 1},
+  {"t": "n", "k": "marge", "l": "Marge derrière cet extrême", "u": "% du prix", "d": 0.02, "min": 0, "max": 5, "pas": 0.01, "h": "", "mql": "InpMargeStop", "av": 1},
+  {"t": "c", "k": "neutre", "l": "Remonter le stop au prix d'entrée", "h": "Protège un trade déjà bien parti.", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "neutreR", "l": "Dès un gain de", "u": "× le risque", "d": 1, "min": 0.1, "max": 20, "pas": 0.1, "h": "", "mql": "InpNeutreR", "si": "neutre", "off": 0, "av": 1},
+  {"t": "c", "k": "suiveur", "l": "Stop suiveur", "h": "Il suit le prix et ne recule jamais.", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "suiveurA", "l": "Distance du stop suiveur", "u": "× ATR", "d": 3, "min": 0.2, "max": 30, "pas": 0.1, "h": "", "mql": "InpSuiveurAtr", "si": "suiveur", "off": 0, "av": 1},
+  {"t": "c", "k": "partiel", "l": "Vendre une partie avant l’objectif", "h": "", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "partielP", "l": "Part vendue", "u": "%", "d": 50, "min": 5, "max": 95, "pas": 5, "h": "", "mql": "InpPartielPct", "si": "partiel", "off": 0, "av": 1},
+  {"t": "n", "k": "partielR", "l": "Dès un gain de", "u": "× le risque", "d": 1, "min": 0.1, "max": 20, "pas": 0.1, "h": "", "mql": "InpPartielR", "si": "partiel", "av": 1},
+  {"t": "c", "k": "duree", "l": "Fermer les trades trop longs", "h": "", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "dureeH", "l": "Durée maximale", "u": "heures", "d": 72, "min": 1, "max": 5000, "pas": 1, "h": "", "mql": "InpDureeMaxHeures", "si": "duree", "off": 0, "av": 1},
+  {"t": "c", "k": "inverse", "l": "Fermer si la tendance s’inverse", "h": "", "d": false, "mql": "InpSortieInverse", "av": 1}
+]},
+{"id": "argent", "n": "Argent engagé", "f": [
+  {"t": "n", "k": "risque", "l": "Risque par trade", "u": "% du solde", "d": 0.5, "min": 0.05, "max": 20, "pas": 0.05, "h": "Perte visée si le stop est touché.", "mql": "InpRisquePct"},
+  {"t": "n", "k": "maxJour", "l": "Entrées par jour", "u": "au plus", "d": 2, "min": 1, "max": 100, "pas": 1, "h": "Une seule position ouverte à la fois.", "mql": "InpEntreesMaxJour"},
+  {"t": "c", "k": "plafond", "l": "Interdire le levier", "h": "La position ne dépasse jamais le capital. Demande un dépôt élevé sur le forex.", "d": false, "mql": "InpPlafondCapital", "av": 1}
+]},
+{"id": "protections", "n": "Protections", "f": [
+  {"t": "c", "k": "pjour", "l": "Perte maximale par jour", "h": "Plus aucune entrée jusqu’au lendemain.", "d": true, "mql": null},
+  {"t": "n", "k": "pjourV", "l": "Seuil sur la journée", "u": "% du capital", "d": 2, "min": 0.1, "max": 50, "pas": 0.1, "h": "", "mql": "InpPerteJourPct", "si": "pjour", "off": 0},
+  {"t": "c", "k": "pbaisse", "l": "Baisse maximale du bot", "h": "Le bot arrête de trader jusqu’à la fin du test.", "d": true, "mql": null},
+  {"t": "n", "k": "pbaisseV", "l": "Seuil depuis le plus haut", "u": "% du capital", "d": 15, "min": 1, "max": 90, "pas": 1, "h": "", "mql": "InpBaisseMaxPct", "si": "pbaisse", "off": 0},
+  {"t": "c", "k": "pserie", "l": "Pause après plusieurs pertes de suite", "h": "", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "pserieN", "l": "Nombre de pertes", "u": "", "d": 4, "min": 2, "max": 50, "pas": 1, "h": "", "mql": "InpPertesSuite", "si": "pserie", "off": 0, "av": 1},
+  {"t": "n", "k": "pserieH", "l": "Durée de la pause", "u": "heures", "d": 24, "min": 1, "max": 2000, "pas": 1, "h": "", "mql": "InpPauseHeures", "si": "pserie", "av": 1},
+  {"t": "c", "k": "spread", "l": "Refuser un écart achat/vente trop grand", "h": "", "d": false, "mql": null, "av": 1},
+  {"t": "n", "k": "spreadV", "l": "Écart maximal", "u": "points", "d": 30, "min": 1, "max": 10000, "pas": 1, "h": "Sur EURUSD, 10 points font 1 pip.", "mql": "InpSpreadMax", "si": "spread", "off": 0, "av": 1}
+]},
+{"id": "horaires", "n": "Horaires", "f": [
+  {"t": "c", "k": "horaire", "l": "Entrer seulement à certaines heures", "h": "Heure du serveur MetaTrader. Les positions ouvertes restent suivies.", "d": true, "mql": null},
+  {"t": "n", "k": "hDebut", "l": "À partir de", "u": "h", "d": 8, "min": 0, "max": 23, "pas": 1, "h": "", "mql": "InpHeureDebut", "si": "horaire", "off": 0},
+  {"t": "n", "k": "hFin", "l": "Jusqu'à", "u": "h", "d": 20, "min": 1, "max": 24, "pas": 1, "h": "", "mql": "InpHeureFin", "si": "horaire", "off": 24},
+  {"t": "c", "k": "vendredi", "l": "Tout fermer le vendredi soir", "h": "Évite de garder une position pendant le week-end.", "d": true, "mql": "InpVendredi"},
+  {"t": "n", "k": "vendrediH", "l": "Heure de fermeture", "u": "h", "d": 21, "min": 1, "max": 23, "pas": 1, "h": "", "mql": "InpVendrediHeure", "si": "vendredi", "av": 1}
+]}
+]
+}

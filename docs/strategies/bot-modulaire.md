@@ -1,0 +1,69 @@
+# Robot modulaire : règles des setups et choix par défaut
+
+Le robot `experts/bot-modulaire/BotModulaire.mq5` contient cinq setups. La page web choisit lequel utiliser et avec quels réglages.
+
+> **Ces règles et ces valeurs sont des choix par défaut proposés par Claude le 23/12/2026, pas ceux du collègue.** Seul le setup « Tendance et repli » reprend son fichier `kraken_bot.py`. Elles servent à faire fonctionner la solution et à comparer des bots. Elles ne sont pas une recommandation de placer de l'argent.
+
+## Vocabulaire
+
+- **Bougie** : le résumé des prix sur une durée (ouverture, plus haut, plus bas, clôture).
+- **Moyenne mobile (EMA)** : la moyenne des derniers prix. Elle montre la direction du marché.
+- **ATR** : l'amplitude moyenne d'une bougie sur les 14 dernières. Il mesure l'agitation du marché.
+- **Stop** : le prix où le bot accepte sa perte. **Objectif** : le prix où il prend son gain.
+- **Spread** : l'écart entre le prix d'achat et le prix de vente, un coût payé à chaque trade.
+
+## Les cinq setups, côté achat
+
+Les ventes suivent exactement les mêmes règles à l'envers.
+
+| Setup | Signal | Entrée | Stop placé sous |
+| --- | --- | --- | --- |
+| Tendance et repli | EMA 50 au-dessus de l'EMA 200, EMA 50 qui monte sur 5 bougies, clôture au-dessus des deux | Ordre en attente sur l'EMA 50 | Le plus bas des 10 dernières bougies |
+| FVG | Le plus bas de la 3e bougie est au-dessus du plus haut de la 1re : un vide d'au moins 0,5 ATR | Ordre en attente au bord du vide, au premier retour | L'autre bord du vide |
+| Supply et demand | Une bougie haussière d'au moins 1,5 ATR. La zone est la bougie juste avant elle | Ordre en attente en haut de la zone, au premier retour | Le bas de la zone |
+| RSI | Le RSI 14 repasse au-dessus de 30 | Immédiate | Le plus bas des 10 dernières bougies |
+| Supports et résistances, rebond | Le prix touche un ancien creux (5 bougies plus hautes de chaque côté) et clôture en hausse au-dessus | Immédiate | Le plus bas des 10 dernières bougies |
+| Supports et résistances, cassure | Première clôture au-dessus d'un ancien sommet | Immédiate | Le plus bas des 10 dernières bougies |
+
+Un vide ou une zone expire après 30 bougies. Par défaut, les quatre derniers setups ne prennent que les trades dans le sens de la tendance.
+
+## Règles communes
+
+- Une seule position à la fois, deux entrées par jour au plus.
+- Le signal est cherché une fois par bougie, sur des bougies fermées. Le bot ne connaît jamais la suite.
+- Le stop n'est jamais plus proche que le minimum. S'il dépasse le maximum, le trade n'est pas pris.
+- La taille de la position est calculée pour perdre le pourcentage choisi si le stop est touché, frais non compris.
+- Le robot refuse de fonctionner hors du testeur de stratégie.
+
+## Choix par défaut pour les tests
+
+| Question | Choix | Raison |
+| --- | --- | --- |
+| Marchés | EURUSD d'abord, puis GBPUSD, USDJPY, XAUUSD | Très échangés, donc faible écart achat/vente. Un bot qui gagne sur un seul marché a pu avoir de la chance |
+| Bougie | 1 heure, à confirmer sur 4 heures | Assez de trades pour juger, sans que les frais dominent comme sur 5 minutes |
+| Sens | Achats et ventes | Le forex baisse autant qu'il monte |
+| Compte simulé | 10 000 €, levier 1:30 | 30 est la limite européenne sur les grandes paires (20 sur l'or). Avec 100 €, le bot ne peut souvent pas ouvrir la plus petite position |
+| Risque par trade | 0,5 % | Dix pertes de suite coûtent environ 5 % |
+| Stop | De 1,5 à 4 ATR | S'adapte à chaque marché, contrairement à un pourcentage fixe |
+| Objectif | 2 fois le risque | Équilibre à 34 % de trades gagnants, hors frais |
+| Horaires | 8 h à 20 h, heure du serveur, tout fermé le vendredi à 21 h | Marché plus actif, pas de position pendant le week-end |
+| Protections | Arrêt du jour à -2 %, arrêt du bot à -15 % | Limite les dégâts d'un mauvais réglage |
+| Période | 5 ans, dont les derniers 30 % gardés de côté | Montre si le bot marche encore sur des prix qui n'ont pas servi à le régler |
+
+## Quand un résultat mérite d'être regardé
+
+La page web affiche quatre repères : au moins 100 trades, un facteur de profit d'au moins 1,3, une baisse maximale de 15 % au plus, et un gain sur la période gardée de côté (facteur d'au moins 1,1). Ils se modifient dans la première ligne de `web/reglages.json`.
+
+Essayer beaucoup de valeurs finit toujours par en trouver une qui gagne sur le passé. Regardez surtout si les valeurs voisines gagnent aussi.
+
+## Limites connues
+
+- **Annonces économiques** : pas de pause possible en test, car MetaTrader ne donne pas le calendrier économique au testeur.
+- **Précision « Rapide »** : MetaTrader reconstitue les prix à partir de bougies d'une minute. Refaites les tests intéressants avec « Prix réels ».
+- **Compte démo** : les prix, l'écart et la commission sont ceux de MetaQuotes-Demo, pas ceux d'un futur courtier.
+
+## Questions qui restent pour le collègue
+
+1. Les règles de chaque setup ci-dessus correspondent-elles à sa façon de trader ? Sinon, que change-t-il ?
+2. A-t-il déjà des robots `.mq5` ou `.ex5` à tester ?
+3. Quel gain, quelle baisse et combien de trades lui feraient dire qu'un bot est bon ?

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atelier de bots</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/icone.svg">
+</head>
+<body>
+<header hidden><div class="large">
+  <b>Atelier de bots</b>
+  <nav aria-label="Principale"><a href="#/">Mes bots</a><a href="#/comparer">Comparer</a></nav>
+  <span id="file" role="status"></span>
+  <button class="b lien" data-a="theme">Clair ou sombre</button>
+  <button class="b lien" data-a="quitter">Se déconnecter</button>
+</div></header>
+<div id="alerte"></div>
+<main class="large" tabindex="-1"></main>
+<dialog></dialog>
+<div id="msg" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

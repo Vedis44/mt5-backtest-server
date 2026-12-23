@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""Enregistrement des bots et des tests dans une base SQLite (un seul fichier)."""
+
+import json
+import secrets
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+DONNEES = Path(__file__).resolve().parent / "donnees"   # exclu de Git
+FICHIER = DONNEES / "atelier.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS bots (
+    id TEXT PRIMARY KEY, nom TEXT NOT NULL, params TEXT NOT NULL, cree TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tests (
+    id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    lot TEXT NOT NULL,          -- tests lancés ensemble
+    role TEXT NOT NULL,         -- reglage, verification ou variante
+    etat TEXT NOT NULL,         -- attente, cours, termine, echec, annule
+    params TEXT NOT NULL, config TEXT NOT NULL, resume TEXT, liste TEXT, erreur TEXT,
+    cree TEXT NOT NULL, fini TEXT);
+CREATE INDEX IF NOT EXISTS tests_bot ON tests(bot);
+"""
+
+
+@contextmanager
+def connexion():
+    con = sqlite3.connect(FICHIER, timeout=15)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    try:
+        with con:       # valide si tout va bien, annule en cas d'erreur
+            yield con
+    finally:
+        con.close()
+
+
+def preparer():
+    DONNEES.mkdir(exist_ok=True)
+    with connexion() as con:
+        con.executescript(SCHEMA)
+
+
+def identifiant():
+    return secrets.token_hex(5)
+
+
+def maintenant():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _lire(ligne):
+    d = dict(ligne)
+    for k in ("params", "config", "resume", "liste"):
+        if d.get(k):
+            d[k] = json.loads(d[k])
+    return d
+
+
+# --- Bots ---------------------------------------------------------------
+
+def bots():
+    with connexion() as con:
+        return [_lire(l) for l in con.execute("SELECT * FROM bots ORDER BY cree DESC, rowid DESC")]
+
+
+def bot(ident):
+    with connexion() as con:
+        l = con.execute("SELECT * FROM bots WHERE id = ?", (ident,)).fetchone()
+    return _lire(l) if l else None
+
+
+def creer_bot(nom, params):
+    ident = identifiant()
+    with connexion() as con:
+        con.execute("INSERT INTO bots VALUES (?, ?, ?, ?)", (ident, nom, json.dumps(params), maintenant()))
+    return ident
+
+
+def modifier_bot(ident, nom, params):
+    with connexion() as con:
+        con.execute("UPDATE bots SET nom = ?, params = ? WHERE id = ?", (nom, json.dumps(params), ident))
+
+
+def supprimer_bot(ident):
+    with connexion() as con:
+        con.execute("DELETE FROM bots WHERE id = ?", (ident,))
+
+
+# --- Tests --------------------------------------------------------------
+
+def tests():
+    """Tous les tests, sans la liste détaillée des trades (plus léger)."""
+    with connexion() as con:
+        return [_lire(l) for l in con.execute(
+            "SELECT id, bot, lot, role, etat, params, config, resume, erreur, cree, fini FROM tests ORDER BY rowid DESC")]
+
+
+def test(ident):
+    with connexion() as con:
+        l = con.execute("SELECT * FROM tests WHERE id = ?", (ident,)).fetchone()
+    return _lire(l) if l else None
+
+
+def ajouter_tests(bot_id, liste):
+    """liste : [(role, params, config)]. Renvoie l'identifiant du lot."""
+    lot = identifiant()
+    with connexion() as con:
+        for role, params, config in liste:
+            con.execute("INSERT INTO tests (id, bot, lot, role, etat, params, config, cree) VALUES (?,?,?,?,?,?,?,?)",
+                        (identifiant(), bot_id, lot, role, "attente", json.dumps(params), json.dumps(config), maintenant()))
+    return lot
+
+
+def nombre_en_attente():
+    with connexion() as con:
+        return con.execute("SELECT COUNT(*) FROM tests WHERE etat IN ('attente', 'cours')").fetchone()[0]
+
+
+def prochain_test():
+    with connexion() as con:
+        l = con.execute("SELECT * FROM tests WHERE etat = 'attente' ORDER BY rowid LIMIT 1").fetchone()
+        if l:
+            con.execute("UPDATE tests SET etat = 'cours' WHERE id = ?", (l["id"],))
+    return _lire(l) if l else None
+
+
+def finir_test(ident, etat, resultat=None, erreur=None, seulement_si=None):
+    liste = resultat.pop("liste") if resultat else None
+    with connexion() as con:
+        con.execute("UPDATE tests SET etat = ?, resume = ?, liste = ?, erreur = ?, fini = ? WHERE id = ?"
+                    + (" AND etat = ?" if seulement_si else ""),
+                    (etat, json.dumps(resultat) if resultat else None, json.dumps(liste) if liste is not None else None,
+                     erreur, maintenant(), ident) + ((seulement_si,) if seulement_si else ()))
+
+
+def remettre_en_attente():
+    with connexion() as con:
+        con.execute("UPDATE tests SET etat = 'attente' WHERE etat = 'cours'")
+
+
+def supprimer_test(ident):
+    with connexion() as con:
+        con.execute("DELETE FROM tests WHERE id = ? AND etat NOT IN ('attente', 'cours')", (ident,))
