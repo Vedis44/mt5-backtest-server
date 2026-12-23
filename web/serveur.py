@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-Page web de l'atelier de bots MetaTrader 5 (backtest uniquement).
+Cairn MT5 : page web pour créer des bots et les tester dans MetaTrader 5 (backtest uniquement).
 
 Lancement sur la VM, depuis le dossier web :
     .\.venv\Scripts\python.exe serveur.py
@@ -12,6 +12,7 @@ Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), M
 """
 
 import itertools
+import mimetypes
 import os
 import re
 import shutil
@@ -23,18 +24,22 @@ from flask import Flask, Response, abort, g, jsonify, request, send_from_directo
 
 import analyse
 import base
+import etude
 import moteur
 import reglages
+import surprise
 import utilisateurs
 
 MAX_FILE = 60          # tests en attente au plus
 MAX_VARIANTES = 12     # valeurs essayées d'un coup au plus
 MAX_GRILLE = 36        # combinaisons de deux réglages au plus
-MAX_IMAGES = 4         # captures jointes à un setup au plus
+MAX_IMAGES = 4         # captures jointes à une stratégie au plus
 IMAGES = base.DONNEES / "images"
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.json.sort_keys = False     # garde l'ordre de reglages.json
+mimetypes.add_type("text/javascript", ".js")     # Windows l'annonce parfois comme du texte, et le navigateur refuse alors la page
+mimetypes.add_type("image/webp", ".webp")
 
 
 def cle_secrete():
@@ -50,7 +55,7 @@ def cle_secrete():
 # ---------------------------------------------------------------------------
 
 echecs = {}            # adresse : [nombre d'échecs, heure du dernier]
-PUBLIC = {"accueil", "static", "connexion", "accepter_invitation"}
+PUBLIC = {"accueil", "static", "atelier", "connexion", "accepter_invitation"}
 
 
 @app.before_request
@@ -102,6 +107,12 @@ def interdit(e):
 @app.get("/")
 def accueil():
     return send_from_directory("static", "index.html")
+
+
+@app.get("/api/atelier")
+def atelier():
+    """Nom et version de Cairn, affichés avant la connexion."""
+    return jsonify(reglages.DEFINITION["atelier"])
 
 
 @app.post("/api/connexion")
@@ -156,7 +167,8 @@ def accepter_invitation():
 def liste_acces():
     reserve_admin()
     return jsonify(comptes=[{"nom": n, "admin": c["admin"]} for n, c in utilisateurs.lire().items()],
-                   invitations=[i["nom"] for i in utilisateurs.invitations().values()])
+                   invitations=[i["nom"] for i in utilisateurs.invitations().values()],
+                   surprise={"code": f.stem, "taille": f.stat().st_size} if (f := surprise.video()) else None)
 
 
 @app.post("/api/acces")
@@ -208,8 +220,8 @@ def definition():
 
 @app.get("/api/etat")
 def etat():
-    return jsonify(nom=g.nom, admin=g.admin, bots=base.bots(), tests=base.tests(), idees=base.idees(), message=moteur.etat["message"],
-                   robot=moteur.FICHIER_ROBOT.exists())
+    return jsonify(nom=g.nom, admin=g.admin, surprise=surprise.empreinte(), bots=base.bots(), tests=base.tests(), idees=base.idees(), message=moteur.etat["message"],
+                   robot=moteur.etat_robot())
 
 
 @app.post("/api/bots")
@@ -327,8 +339,10 @@ def detail(ident):
     dossier = moteur.RAPPORTS / t["id"]
     t["rapport"] = (dossier / f"web_{t['id']}.htm").exists()
     t["graphiques"] = (dossier / "resultat.csv").exists() and any(x.get("stop") for x in t["liste"] or [])
+    t["rejeu"] = (dossier / "rejeu" / "index.json.gz").exists()
     t["stats"] = analyse.statistiques(t["liste"])
     t["hasard"] = analyse.hasard(t["liste"], t["config"]["depot"])
+    t["etude"] = etude.lire(dossier)
     return jsonify(t)
 
 
@@ -337,10 +351,14 @@ def exporter(ident):
     """Liste des trades pour Excel en français : point-virgule et virgule décimale."""
     t = base.test(ident) or abort(404)
     fr = lambda x: str(x).replace(".", ",")
-    lignes = ["Ouvert le;Fermé le;Sens;Lots;Entrée;Stop;Objectif;Sortie;Raison;Résultat"]
-    for x in t["liste"] or []:
+    # Trois dernières colonnes : en fois le risque de départ (−1 = le stop), si le test a un journal
+    suivi = (etude.lire(moteur.RAPPORTS / t["id"]) or {}).get("trades", [])
+    lignes = ["Ouvert le;Fermé le;Sens;Lots;Entrée;Stop;Objectif;Sortie;Raison;Résultat;Fois le risque;Meilleur moment;Pire moment"]
+    for i, x in enumerate(t["liste"] or []):
+        perte, mieux, pire = suivi[i] if i < len(suivi) else (0, "", "")
         lignes.append(";".join([x["ouvert"], x["ferme"], x["sens"], fr(x["lots"]), fr(x["entree"]), fr(x.get("stop", "")),
-                                fr(x.get("objectif", "")), fr(x["sortie"]), x.get("raison", ""), fr(x["gain"])]))
+                                fr(x.get("objectif", "")), fr(x["sortie"]), x.get("raison", ""), fr(x["gain"]),
+                                fr(round(x["gain"] / perte, 2)) if perte else "", fr(mieux), fr(pire)]))
     return Response("\ufeff" + "\r\n".join(lignes), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=trades-{t['id']}.csv"})
 
@@ -353,6 +371,17 @@ def bougies_du_trade(ident, rang):
         abort(404)
     x = t["liste"][rang]
     return jsonify(bougies=analyse.bougies(fichier, x["ouvert"], x["ferme"]))
+
+
+@app.get("/api/tests/<ident>/rejeu")
+@app.get("/api/tests/<ident>/rejeu/<int:bloc>")
+def rejeu_du_test(ident, bloc="index"):
+    """Journal du test préparé par rejeu.py, déjà compressé : son index, ou un bloc de 1 000 bougies."""
+    t = base.test(ident) or abort(404)
+    fichier = moteur.RAPPORTS / t["id"] / "rejeu" / f"{bloc}.json.gz"
+    if not fichier.exists():
+        abort(404)
+    return Response(fichier.read_bytes(), mimetype="application/json", headers={"Content-Encoding": "gzip"})
 
 
 @app.get("/rapports/<ident>/<path:fichier>")
@@ -382,7 +411,7 @@ def supprimer_test(ident):
 
 
 # ---------------------------------------------------------------------------
-# Setups décrits par les utilisateurs, à programmer ensuite dans le robot
+# Stratégies décrites par les utilisateurs, à programmer ensuite dans le robot
 # ---------------------------------------------------------------------------
 
 def idee_modifiable(ident):
@@ -444,14 +473,14 @@ def ajouter_image(ident):
     dossier = IMAGES / ident
     dossier.mkdir(parents=True, exist_ok=True)
     if len(list(dossier.glob("*"))) >= MAX_IMAGES:
-        raise reglages.ReglageInvalide(f"{MAX_IMAGES} images au plus par setup.")
+        raise reglages.ReglageInvalide(f"{MAX_IMAGES} images au plus par stratégie.")
     (dossier / (secrets.token_hex(6) + extension)).write_bytes(contenu)
     return jsonify(ok=True)
 
 
 @app.errorhandler(413)
 def trop_gros(e):
-    return jsonify(erreur="Fichier trop lourd : 5 Mo au plus."), 413
+    return jsonify(erreur=f"Fichier trop lourd : {request.max_content_length // 1_000_000} Mo au plus."), 413
 
 
 @app.get("/images/<ident>/<nom>")
@@ -468,6 +497,33 @@ def supprimer_image(ident, nom):
     return jsonify(ok=True)
 
 
+# ---------------------------------------------------------------------------
+# Code secret : voir surprise.py
+# ---------------------------------------------------------------------------
+
+@app.get("/surprise/<code>")
+def voir_surprise(code):
+    f = surprise.video()
+    if not f or f.stem != code:
+        abort(404)
+    return send_from_directory(surprise.DOSSIER, f.name, mimetype="video/" + f.suffix[1:])
+
+
+@app.put("/api/surprise/<code>")
+def enregistrer_surprise(code):
+    reserve_admin()
+    request.max_content_length = surprise.TAILLE_MAX
+    surprise.enregistrer(code, request.stream, request.content_length)
+    return jsonify(ok=True)
+
+
+@app.delete("/api/surprise")
+def retirer_surprise():
+    reserve_admin()
+    surprise.retirer()
+    return jsonify(ok=True)
+
+
 def preparer():
     base.preparer()
     app.secret_key = cle_secrete()
@@ -475,10 +531,7 @@ def preparer():
     admin = next((n for n, c in utilisateurs.lire().items() if c["admin"]), None)
     if admin:
         base.attribuer_bots_sans_auteur(admin)
-    # Un réglage ajouté par une mise à jour prend sa valeur de départ dans les bots déjà créés
-    for b in base.bots():
-        if reglages.CHAMPS.keys() - b["params"].keys():
-            base.modifier_bot(b["id"], b["nom"], {**reglages.defauts(), **b["params"]}, b["notes"])
+    base.completer_reglages(reglages.defauts())
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=200_000,
                       PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 
@@ -491,5 +544,5 @@ if __name__ == "__main__":
         raise SystemExit("Aucun accès créé. Lancez d'abord : python utilisateurs.py ajouter votre-nom")
     adresse, port = os.getenv("WEB_ADRESSE", "127.0.0.1"), int(os.getenv("WEB_PORT", "8080"))
     moteur.demarrer()
-    print(f"Atelier de bots : http://{adresse}:{port}  (Ctrl+C pour arrêter)")
+    print(f"Cairn : http://{adresse}:{port}  (Ctrl+C pour arrêter)")
     serve(app, host=adresse, port=port, threads=6)

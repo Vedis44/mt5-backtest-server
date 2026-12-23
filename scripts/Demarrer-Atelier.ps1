@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    Démarre la page web de l'atelier de bots.
+    Démarre Cairn, la page web des bots.
 
 .DESCRIPTION
     Par défaut, la page n'est visible que depuis la VM (http://127.0.0.1:8080).
     Avec -Reseau, elle est visible depuis le réseau local, à condition que la
-    règle de pare-feu décrite dans docs\atelier-web.md existe.
-    Laissez cette fenêtre ouverte. Ctrl+C arrête l'atelier.
+    règle de pare-feu décrite dans docs\cairn.md existe.
+    Laissez cette fenêtre ouverte. Ctrl+C arrête Cairn.
 
 .EXAMPLE
     .\Demarrer-Atelier.ps1
@@ -31,7 +31,7 @@ $DossierWeb = Join-Path (Split-Path -Parent $PSScriptRoot) 'web'
 $Python     = Join-Path $DossierWeb '.venv\Scripts\python.exe'
 
 if (-not (Test-Path -LiteralPath $Python)) {
-    throw "Atelier non installé. Lancez d'abord .\scripts\Installer-Atelier.ps1"
+    throw "Cairn n'est pas installé. Lancez d'abord .\scripts\Installer-Atelier.ps1"
 }
 
 $env:WEB_ADRESSE = if ($Reseau) { '0.0.0.0' } else { '127.0.0.1' }

@@ -7,7 +7,9 @@
 //|  2. les filtres (tendance, heures, spread, protections) valident ; |
 //|  3. l'ordre part avec son stop et son objectif ;                  |
 //|  4. la position ouverte est suivie (stop suiveur, vente partielle) ;|
-//|  5. à la fin du test, les résultats sont écrits dans un fichier    |
+//|  5. si la page le demande, chaque bougie et chaque décision sont   |
+//|     notées dans un journal, pour revoir le test au ralenti ;       |
+//|  6. à la fin du test, les résultats sont écrits dans un fichier    |
 //|     que la page web relit (fonction OnTester).                    |
 //|                                                                  |
 //| Le setup 0 reprend les règles de TendanceRepliEMA. Les setups 1 à 4|
@@ -16,12 +18,15 @@
 //| Une seule position à la fois. Backtest uniquement.                |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.30"
+#property version   "1.40"
 #property description "Robot modulaire de backtest, réglé par la page web"
 
 #include <Trade\Trade.mqh>
 
 #define MAX_BOUGIES 60000   // bougies enregistrées au plus par test, pour les graphiques
+#define MAX_REJEU   150000  // bougies notées au plus dans le journal du test
+#define MAX_DETAIL  200000  // petites bougies notées au plus pendant les ordres et les trades
+#define CONTEXTE    150     // bougies notées avant le début du test, pour situer le prix
 
 enum ENUM_SETUP
 {
@@ -36,9 +41,26 @@ enum ENUM_SENS   { SENS_ACHATS = 0, SENS_VENTES = 1, SENS_DEUX = 2 };
 enum ENUM_UNITE  { UNITE_POURCENT = 0, UNITE_ATR = 1 };
 enum ENUM_SR     { SR_REBOND = 0, SR_CASSURE = 1 };
 enum ENUM_FIGURE { FIGURE_ENGLOBANTE = 0, FIGURE_MECHE = 1 };
+enum ENUM_SITUATION     // ce que fait le bot à la fermeture d'une bougie (journal du test)
+{
+   SIT_ANALYSE    = 0,   // il a cherché un signal
+   SIT_ORDRE      = 1,   // un ordre attend le prix
+   SIT_POSITION   = 2,   // un trade est ouvert
+   SIT_HEURES     = 3,   // en dehors des heures choisies
+   SIT_MAXJOUR    = 4,   // nombre d'entrées du jour atteint
+   SIT_JOUR       = 5,   // perte du jour atteinte
+   SIT_PAUSE      = 6,   // en pause après une série de pertes
+   SIT_ARRET      = 7,   // baisse maximale atteinte, arrêt définitif
+   SIT_VENDREDI   = 8,   // vendredi soir
+   SIT_SPREAD     = 9,   // spread trop grand
+   SIT_HISTORIQUE = 10,  // pas encore assez de bougies pour les moyennes
+   SIT_INCONNUE   = 11,
+   SIT_AVANT      = 12   // bougie d'avant le test
+};
 
 input group "Général"
 input string          InpTestId           = "";            // Identifiant du test (rempli par la page web)
+input bool            InpRejeu            = false;         // Noter chaque bougie et chaque décision, pour la page web
 input ENUM_SETUP      InpSetup            = SETUP_REPLI;   // Setup
 input ENUM_SENS       InpSens             = SENS_ACHATS;   // Sens des trades
 input ulong           InpMagic            = 50300;         // Identifiant des ordres de ce robot
@@ -156,6 +178,19 @@ bool     g_partielFait = false;
 long     g_positionSuivie = 0;          // identifiant de la position en cours
 //--- Compteurs expliquant l'absence de trades
 int      g_nSignaux = 0, g_nLotTropPetit = 0, g_nStopTropLarge = 0, g_nProtection = 0, g_nErreurs = 0;
+//--- Journal du test (seulement si InpRejeu)
+int      g_journal = INVALID_HANDLE;    // fichier ouvert pendant tout le test
+int      g_hJournalRsi = INVALID_HANDLE;// RSI utilisé par ce bot, s'il y en a un
+datetime g_derniereNotee = 0;           // dernière bougie fermée notée
+string   g_debutLigne = "", g_finLigne = ""; // sa ligne, écrite une bougie plus tard avec la décision du robot
+int      g_situation = SIT_INCONNUE, g_controlesAchat = 0, g_controlesVente = 0;
+int      g_situationAvant = SIT_INCONNUE;
+bool     g_occupe = false;              // un ordre ou un trade a existé pendant la bougie en cours
+int      g_nNotees = 0, g_nDetails = 0;
+ulong    g_derniereTransaction = 0;     // dernière transaction notée, et son heure
+datetime g_heureTransaction = 0;
+double   g_gainTrade = 0, g_lotsOuverts = 0;
+string   g_raisonSortie = "";           // pourquoi le robot ferme lui-même
 
 //+------------------------------------------------------------------+
 //| Initialisation : vérifie les réglages et crée les indicateurs     |
@@ -212,6 +247,8 @@ int OnInit()
    g_trade.SetExpertMagicNumber(InpMagic);
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_plusHaut = AccountInfoDouble(ACCOUNT_BALANCE);
+   if(InpRejeu)
+      OuvrirJournal();
    return INIT_SUCCEEDED;
 }
 
@@ -501,19 +538,21 @@ bool ConditionVraie(const int numero, const int sens, const int i)
    return taille > 0 && sens * (corps - Extreme(sens, i)) >= taille * 2.0 / 3.0;
 }
 
-// Vrai si chaque condition cochée est apparue au moins une fois dans les N bougies qui finissent à la bougie i
+// Vrai si cette condition est apparue au moins une fois dans les N bougies qui finissent à la bougie i
+bool ConditionVue(const int numero, const int sens, const int i)
+{
+   for(int j = i; j < i + InpPersoDelai; j++)
+      if(ConditionVraie(numero, sens, j))
+         return true;
+   return false;
+}
+
+// Vrai si toutes les conditions cochées sont apparues
 bool ConditionsReunies(const int sens, const int i)
 {
    for(int n = 0; n < NB_CONDITIONS; n++)
-   {
-      if(!ConditionActive(n))
-         continue;
-      bool vue = false;
-      for(int j = i; j < i + InpPersoDelai && !vue; j++)
-         vue = ConditionVraie(n, sens, j);
-      if(!vue)
+      if(ConditionActive(n) && !ConditionVue(n, sens, i))
          return false;
-   }
    return true;
 }
 
@@ -531,24 +570,267 @@ bool SetupPerso(const int sens, Signal &s)
    return true;
 }
 
+// Le setup choisi, seul, sans les filtres
+bool SignalDuSetup(const int sens, Signal &s)
+{
+   switch(InpSetup)
+   {
+      case SETUP_REPLI: return SetupRepli(sens, s);
+      case SETUP_FVG:   return SetupFvg(sens, s);
+      case SETUP_ZONES: return SetupZones(sens, s);
+      case SETUP_RSI:   return SetupRsi(sens, s);
+      case SETUP_SR:    return SetupNiveaux(sens, s);
+      case SETUP_PERSO: return SetupPerso(sens, s);
+   }
+   return false;
+}
+
 bool ChercherSignal(const int sens, Signal &s)
 {
    if(!SensAutorise(sens) || !TendanceSuperieure(sens) || !FiltreRsi(sens) || !FiltreVolume())
       return false;
    if(InpSetup != SETUP_REPLI && InpFiltreTendance && !Tendance(sens))
       return false;
-   bool trouve = false;
-   switch(InpSetup)
-   {
-      case SETUP_REPLI: trouve = SetupRepli(sens, s);   break;
-      case SETUP_FVG:   trouve = SetupFvg(sens, s);     break;
-      case SETUP_ZONES: trouve = SetupZones(sens, s);   break;
-      case SETUP_RSI:   trouve = SetupRsi(sens, s);     break;
-      case SETUP_SR:    trouve = SetupNiveaux(sens, s); break;
-      case SETUP_PERSO: trouve = SetupPerso(sens, s);   break;
-   }
+   bool trouve = SignalDuSetup(sens, s);
    s.sens = trouve ? sens : 0;
    return trouve;
+}
+
+//+------------------------------------------------------------------+
+//| Journal du test, pour le revoir bougie par bougie dans la page.    |
+//| « C;... » en-tête, « B;... » bougie fermée, « E;date;quoi;... »    |
+//| événement. Lu et expliqué par web/rejeu.py.                        |
+//| Il ne fait que regarder : aucune décision ne dépend de lui.        |
+//+------------------------------------------------------------------+
+string Prix(const double v)   { return DoubleToString(v, (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS)); }
+string Nombre(const double v) { return DoubleToString(v, 2); }
+
+// Fichier écrit dans le dossier commun de MetaTrader, sinon dans celui de l'agent de test
+int OuvrirFichier(const string nom)
+{
+   string chemin = "mt5web\\" + nom + ".csv";
+   int f = FileOpen(chemin, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   return f != INVALID_HANDLE ? f : FileOpen(chemin, FILE_WRITE | FILE_TXT | FILE_ANSI);
+}
+
+void Noter(const string ligne)
+{
+   if(g_journal != INVALID_HANDLE)
+      FileWriteString(g_journal, ligne + "\n");
+}
+
+void Evenement(const string quoi, const string valeurs)
+{
+   if(g_journal != INVALID_HANDLE)
+      Noter("E;" + IntegerToString((long)TimeCurrent()) + ";" + quoi + ";" + valeurs);
+}
+
+void OuvrirJournal()
+{
+   g_journal = OuvrirFichier(InpTestId + "-rejeu");
+   if(g_journal == INVALID_HANDLE)
+   {
+      Print("Journal du test impossible à écrire : le test continue sans lui");
+      return;
+   }
+   if(InpSetup == SETUP_RSI)
+      g_hJournalRsi = g_hRsi;
+   else if(InpSetup == SETUP_PERSO && InpPersoRsi)
+      g_hJournalRsi = g_hPersoRsi;
+   else if(InpFiltreRsi)
+      g_hJournalRsi = g_hFiltreRsi;
+   string colonnes = "date,ouverture,haut,bas,cloture,rapide,lente,capital,situation,achat,vente,volume";
+   if(g_hJournalRsi != INVALID_HANDLE)
+      colonnes += ",rsi";
+   if(InpSetup == SETUP_PERSO && InpPersoMacd)
+      colonnes += ",macd,macdsignal";
+   if(InpSetup == SETUP_PERSO && InpPersoBande)
+      colonnes += ",bandehaute,bandebasse";
+   Noter("C;" + IntegerToString(PeriodSeconds() / 60) + ";" + IntegerToString(SymbolInfoInteger(_Symbol, SYMBOL_DIGITS)) + ";" + colonnes + ",detail");
+}
+
+// Valeur d'un indicateur, vide tant qu'il n'a pas assez de bougies
+string Courbe(const int poignee, const int i, const int chiffres, const int ligne = 0)
+{
+   double v;
+   if(!Lire(poignee, i, v, ligne) || v == EMPTY_VALUE)
+      return "";
+   return DoubleToString(v, chiffres);
+}
+
+// Prix pendant une bougie, en bougies plus petites : minutes:ouverture:haut:bas:clôture|...
+string Detail(const datetime debut)
+{
+   int minutes = PeriodSeconds() / 60;
+   ENUM_TIMEFRAMES fine = minutes <= 15 ? PERIOD_M1 : minutes <= 60 ? PERIOD_M5 : minutes <= 240 ? PERIOD_M15 : PERIOD_H1;
+   datetime fin = debut + PeriodSeconds() - 1;
+   MqlRates r[];
+   int n = CopyRates(_Symbol, fine, debut, fin, r);
+   string s = "";
+   for(int i = 0; i < n; i++)
+      s += (i > 0 ? "|" : "") + IntegerToString((long)(r[i].time - debut) / 60) + ":" + Prix(r[i].open) + ":" + Prix(r[i].high)
+           + ":" + Prix(r[i].low) + ":" + Prix(r[i].close);
+   if(n > 0)
+      g_nDetails += n;
+   return s;
+}
+
+// Prépare la ligne de la bougie i. La décision du robot s'intercale entre ses deux morceaux.
+void PreparerLigne(const int i, const bool detail)
+{
+   int chiffres = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS) + 1;
+   g_debutLigne = "B;" + IntegerToString((long)iTime(_Symbol, _Period, i)) + ";" + Prix(Ouvre(i)) + ";" + Prix(Haut(i)) + ";" + Prix(Bas(i)) + ";"
+                  + Prix(Cloture(i)) + ";" + Courbe(g_hRapide, i, chiffres) + ";" + Courbe(g_hLente, i, chiffres) + ";" + Nombre(AccountInfoDouble(ACCOUNT_EQUITY)) + ";";
+   g_finLigne = ";" + IntegerToString(iVolume(_Symbol, _Period, i));
+   if(g_hJournalRsi != INVALID_HANDLE)
+      g_finLigne += ";" + Courbe(g_hJournalRsi, i, 2);
+   if(InpSetup == SETUP_PERSO && InpPersoMacd)
+      g_finLigne += ";" + Courbe(g_hMacd, i, chiffres + 1) + ";" + Courbe(g_hMacdSignal, i, chiffres + 1);
+   if(InpSetup == SETUP_PERSO && InpPersoBande)
+      g_finLigne += ";" + Courbe(g_hBandes, i, chiffres, 1) + ";" + Courbe(g_hBandes, i, chiffres, 2);
+   g_finLigne += ";" + (detail && g_nDetails < MAX_DETAIL ? Detail(iTime(_Symbol, _Period, i)) : "");
+}
+
+void EcrireLigne(const int situation)
+{
+   if(g_debutLigne != "" && g_nNotees < MAX_REJEU)
+   {
+      Noter(g_debutLigne + IntegerToString(situation) + ";" + IntegerToString(g_controlesAchat) + ";" + IntegerToString(g_controlesVente) + g_finLigne);
+      g_nNotees++;
+   }
+   g_debutLigne = "";
+}
+
+// Quand une bougie se ferme : écrit la ligne de la précédente et prépare la sienne
+void NoterBougie()
+{
+   if(g_journal == INVALID_HANDLE)
+      return;
+   datetime fermee = iTime(_Symbol, _Period, 1);
+   if(fermee == 0 || fermee == g_derniereNotee)
+      return;
+   if(g_derniereNotee == 0)
+      for(int i = MathMin(CONTEXTE, Bars(_Symbol, _Period) - 1); i > 1; i--)
+      {
+         PreparerLigne(i, false);
+         EcrireLigne(SIT_AVANT);
+      }
+   EcrireLigne(g_situation);
+   PreparerLigne(1, g_occupe);
+   g_derniereNotee  = fermee;
+   g_situation      = SIT_INCONNUE;
+   g_controlesAchat = 0;
+   g_controlesVente = 0;
+   g_occupe         = false;
+}
+
+// Retient ce que fait le robot depuis la dernière bougie fermée. Une analyse efface le reste.
+void Decision(const int situation)
+{
+   if(g_situation == SIT_INCONNUE || situation == SIT_ANALYSE)
+      g_situation = situation;
+}
+
+// Entrées, ventes partielles et sorties faites depuis le dernier appel
+void NoterTransactions()
+{
+   if(g_journal == INVALID_HANDLE || !HistorySelect(g_heureTransaction, TimeCurrent() + 60))
+      return;
+   for(int i = 0; i < HistoryDealsTotal(); i++)
+   {
+      ulong d = HistoryDealGetTicket(i);
+      if(d <= g_derniereTransaction)
+         continue;
+      g_derniereTransaction = d;
+      g_heureTransaction    = (datetime)HistoryDealGetInteger(d, DEAL_TIME);
+      long type = HistoryDealGetInteger(d, DEAL_TYPE);
+      if(type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL)
+         continue;                                // dépôt initial
+      double lots = HistoryDealGetDouble(d, DEAL_VOLUME);
+      double gain = HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
+      string debut = "E;" + IntegerToString((long)g_heureTransaction) + ";";
+      string prix  = Nombre(lots) + ";" + Prix(HistoryDealGetDouble(d, DEAL_PRICE));
+      if(HistoryDealGetInteger(d, DEAL_ENTRY) == DEAL_ENTRY_IN)
+      {
+         g_gainTrade   = gain;
+         g_lotsOuverts = lots;
+         Noter(debut + "entree;" + (type == DEAL_TYPE_BUY ? "1;" : "-1;") + prix + ";" + Prix(HistoryDealGetDouble(d, DEAL_SL)) + ";"
+               + Prix(HistoryDealGetDouble(d, DEAL_TP)));
+         continue;
+      }
+      g_gainTrade   += gain;
+      g_lotsOuverts -= lots;
+      if(g_lotsOuverts > 0.000001)                // il reste une partie de la position
+         Noter(debut + "partiel;" + prix + ";" + Nombre(gain));
+      else
+      {
+         string raison = RaisonSortie(d);
+         if(raison == "bot" && g_raisonSortie != "")
+            raison = g_raisonSortie;
+         Noter(debut + "sortie;" + prix + ";" + Nombre(g_gainTrade) + ";" + raison);
+      }
+   }
+}
+
+// Un ordre attend, un trade est ouvert, ou rien. Au changement, les transactions sont notées.
+void SuivreSituation(const int situation)
+{
+   if(g_journal == INVALID_HANDLE)
+      return;
+   if(situation != g_situationAvant)
+      NoterTransactions();
+   g_situationAvant = situation;
+   if(situation != SIT_ANALYSE)
+   {
+      g_occupe = true;
+      Decision(situation);
+   }
+}
+
+// Chaque vérification du robot, un bit par réponse. Les noms affichés sont dans web/static/rejeu.js.
+int Controles(const int sens)
+{
+   if(!SensAutorise(sens))
+      return 0;
+   Signal s;
+   int m = 1;
+   if(TendanceSuperieure(sens)) m += 2;
+   if(FiltreRsi(sens))          m += 4;
+   if(FiltreVolume())           m += 8;
+   if(Tendance(sens))           m += 16;
+   if(SignalDuSetup(sens, s))   m += 32;
+   double a, b;
+   if(InpSetup == SETUP_REPLI && Lire(g_hRapide, 1, a) && Lire(g_hRapide, 1 + InpPenteBarres, b))
+   {
+      if(sens * (a - b) > 0)          m += 64;    // la moyenne rapide avance dans le bon sens
+      if(sens * (Cloture(1) - a) > 0) m += 128;   // la bougie a clôturé au-delà
+   }
+   if(InpSetup == SETUP_RSI && Lire(g_hRsi, 2, a))
+      if(sens > 0 ? a < InpRsiBas : a > InpRsiHaut)
+         m += 64;                                 // le RSI était dans sa zone extrême
+   if(InpSetup == SETUP_PERSO)
+      for(int n = 0; n < NB_CONDITIONS; n++)
+         if(ConditionActive(n) && ConditionVue(n, sens, 1))
+            m += 64 << n;
+   return m;
+}
+
+void FermerJournal()
+{
+   if(g_journal == INVALID_HANDLE)
+      return;
+   NoterTransactions();                           // position fermée par la fin du test
+   EcrireLigne(g_situation);
+   if(g_derniereNotee > 0)
+   {
+      PreparerLigne(0, true);                     // bougie où le test s'arrête
+      g_controlesAchat = 0;
+      g_controlesVente = 0;
+      EcrireLigne(SIT_INCONNUE);
+   }
+   Noter("FIN");
+   FileClose(g_journal);
+   g_journal = INVALID_HANDLE;
 }
 
 //+------------------------------------------------------------------+
@@ -586,6 +868,7 @@ double TailleEnLots(const int sens, const double entree, const double stop)
    if(lots < lotMin)
    {
       g_nLotTropPetit++;
+      Evenement("petit", Nombre(lotMin));
       return 0;
    }
    return NormalizeDouble(MathMin(lots, lotMax), 2);
@@ -601,8 +884,13 @@ void PlacerOrdre(Signal &s)
       return;
    // Un ordre en attente doit rester du bon côté du prix, sinon le repli est déjà passé
    if(s.limite && (s.sens > 0 ? s.entree >= Ask() : s.entree <= Bid()))
+   {
+      Evenement("passe", IntegerToString(s.sens) + ";" + Prix(s.entree));
       return;
+   }
    g_nSignaux++;
+   string choix = IntegerToString(s.sens) + ";" + (s.limite ? "1;" : "0;");
+   Evenement("signal", choix + Prix(s.entree) + ";" + Prix(s.repere));
 
    // Stop : derrière le repère, jamais plus proche que le minimum, pas de trade au-delà du maximum
    double unite    = (InpStopUnite == UNITE_ATR) ? atr : s.entree / 100.0;
@@ -611,6 +899,7 @@ void PlacerOrdre(Signal &s)
    if(distance > InpStopMax * unite)
    {
       g_nStopTropLarge++;
+      Evenement("large", IntegerToString(s.sens) + ";" + Nombre(distance / unite) + ";" + Nombre(InpStopMax));
       return;
    }
    int    chiffres = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
@@ -632,10 +921,15 @@ void PlacerOrdre(Signal &s)
    {
       g_entreesDuJour++;
       g_risquePrix = distance;
+      double perte = 0;                           // ce que coûterait le stop, dans la devise du compte
+      if(!OrderCalcProfit(s.sens > 0 ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, _Symbol, lots, entree, stop, perte))
+         perte = 0;
+      Evenement("ordre", choix + Nombre(lots) + ";" + Prix(entree) + ";" + Prix(stop) + ";" + Prix(objectif) + ";" + Nombre(MathAbs(perte)));
    }
    else
    {
       g_nErreurs++;
+      Evenement("refus", IntegerToString((long)g_trade.ResultRetcode()));
       PrintFormat("Ordre refusé : %d", g_trade.ResultRetcode());
    }
 }
@@ -657,10 +951,39 @@ void MettreAJourProtections()
       g_soldeDebutJour = capital;
    }
    g_plusHaut = MathMax(g_plusHaut, capital);
-   if(InpPerteJourPct > 0 && capital <= g_soldeDebutJour * (1.0 - InpPerteJourPct / 100.0))
+   if(InpPerteJourPct > 0 && !g_jourBloque && capital <= g_soldeDebutJour * (1.0 - InpPerteJourPct / 100.0))
+   {
       g_jourBloque = true;
-   if(InpBaisseMaxPct > 0 && capital <= g_plusHaut * (1.0 - InpBaisseMaxPct / 100.0))
+      Evenement("protection", "jour;0");
+   }
+   if(InpBaisseMaxPct > 0 && !g_arretDefinitif && capital <= g_plusHaut * (1.0 - InpBaisseMaxPct / 100.0))
+   {
       g_arretDefinitif = true;
+      Evenement("protection", "arret;0");
+   }
+}
+
+// Vrai en dehors des heures choisies pour entrer
+bool HorsHoraires()
+{
+   MqlDateTime t;
+   TimeToStruct(TimeCurrent(), t);
+   return t.hour < InpHeureDebut || t.hour >= InpHeureFin;
+}
+
+// Vrai le vendredi soir, si le bot doit alors tout fermer
+bool VendrediSoir()
+{
+   MqlDateTime t;
+   TimeToStruct(TimeCurrent(), t);
+   return InpVendredi && t.day_of_week == 5 && t.hour >= InpVendrediHeure;
+}
+
+// Note pourquoi le robot ne cherche pas d'entrée
+bool Refuser(const int situation)
+{
+   Decision(situation);
+   return false;
 }
 
 // Vrai si le bot a le droit de chercher une entrée maintenant
@@ -669,26 +992,15 @@ bool EntreePermise()
    if(g_arretDefinitif || g_jourBloque || TimeCurrent() < g_pauseJusqua)
    {
       g_nProtection++;
-      return false;
+      return Refuser(g_arretDefinitif ? SIT_ARRET : g_jourBloque ? SIT_JOUR : SIT_PAUSE);
    }
    if(g_entreesDuJour >= InpEntreesMaxJour)
-      return false;
-   MqlDateTime t;
-   TimeToStruct(TimeCurrent(), t);
-   if(t.hour < InpHeureDebut || t.hour >= InpHeureFin)
-      return false;
-   if(InpVendredi && t.day_of_week == 5 && t.hour >= InpVendrediHeure)
-      return false;
+      return Refuser(SIT_MAXJOUR);
+   if(VendrediSoir())
+      return Refuser(SIT_VENDREDI);
    if(InpSpreadMax > 0 && SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpSpreadMax)
-      return false;
+      return Refuser(SIT_SPREAD);
    return true;
-}
-
-bool VendrediSoir()
-{
-   MqlDateTime t;
-   TimeToStruct(TimeCurrent(), t);
-   return InpVendredi && t.day_of_week == 5 && t.hour >= InpVendrediHeure;
 }
 
 // Après la fermeture d'une position : compte les pertes de suite
@@ -708,6 +1020,7 @@ void CompterResultat(const long position)
    {
       g_pauseJusqua   = TimeCurrent() + InpPauseHeures * 3600;
       g_pertesDeSuite = 0;
+      Evenement("protection", "pause;" + IntegerToString((long)g_pauseJusqua));
    }
 }
 
@@ -745,9 +1058,12 @@ void GererOrdreEnAttente(const ulong ticket)
    bool     achat = OrderGetInteger(ORDER_TYPE) == ORDER_TYPE_BUY_LIMIT;
    bool expire      = (TimeCurrent() - pose) > InpExpirationHeures * 3600;
    bool stopTouche  = achat ? Bid() <= stop : Ask() >= stop;
-   if(expire || stopTouche || g_jourBloque || g_arretDefinitif || VendrediSoir())
-      if(!g_trade.OrderDelete(ticket))
-         g_nErreurs++;
+   if(!expire && !stopTouche && !g_jourBloque && !g_arretDefinitif && !VendrediSoir())
+      return;
+   if(g_trade.OrderDelete(ticket))
+      Evenement("annule", expire ? "delai" : stopTouche ? "stop" : g_arretDefinitif ? "arret" : g_jourBloque ? "jour" : "vendredi");
+   else
+      g_nErreurs++;
 }
 
 // Suit la position ouverte : sorties anticipées, vente partielle, déplacement du stop
@@ -778,6 +1094,7 @@ void SuivrePosition(const ulong ticket)
    bool inverse  = InpSortieInverse && nouvelle && Tendance(-sens);
    if(tropLong || inverse || VendrediSoir())
    {
+      g_raisonSortie = tropLong ? "duree" : inverse ? "tendance" : "vendredi";
       if(!g_trade.PositionClose(ticket))
          g_nErreurs++;
       return;
@@ -791,7 +1108,8 @@ void SuivrePosition(const ulong ticket)
       double part = NormalizeDouble(MathFloor(volume * InpPartielPct / 100.0 / pas + 0.0000001) * pas, 2);
       g_partielFait = true;
       if(part >= mini && volume - part >= mini - 0.0000001)
-         g_trade.PositionClosePartial(ticket, part);
+         if(g_trade.PositionClosePartial(ticket, part))
+            NoterTransactions();
       return;                                     // la suite au prochain prix
    }
 
@@ -806,10 +1124,15 @@ void SuivrePosition(const ulong ticket)
       if(sens * (suiveur - nouveau) > 0)
          nouveau = suiveur;
    }
+   string raison = nouveau == ouvert ? "neutre" : "suiveur";
    nouveau = NormalizeDouble(nouveau, (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS));
    if(sens * (nouveau - stop) > _Point / 2 && sens * (prix - nouveau) > 0)
-      if(!g_trade.PositionModify(ticket, nouveau, objectif))
+   {
+      if(g_trade.PositionModify(ticket, nouveau, objectif))
+         Evenement("stop", Prix(nouveau) + ";" + raison);
+      else
          g_nErreurs++;
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -817,20 +1140,24 @@ void SuivrePosition(const ulong ticket)
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   NoterBougie();
    MettreAJourProtections();
 
    ulong ordre = OrdreEnAttente();
    if(ordre > 0)
    {
+      SuivreSituation(SIT_ORDRE);
       GererOrdreEnAttente(ordre);
       return;
    }
    ulong position = PositionOuverte();
    if(position > 0)
    {
+      SuivreSituation(SIT_POSITION);
       SuivrePosition(position);
       return;
    }
+   SuivreSituation(SIT_ANALYSE);
    if(g_positionSuivie != 0)                      // la position vient d'être fermée
    {
       CompterResultat(g_positionSuivie);
@@ -841,9 +1168,28 @@ void OnTick()
    datetime bougie = iTime(_Symbol, _Period, 1);
    if(bougie == 0 || bougie == g_derniereBougieAnalysee)
       return;
-   g_derniereBougieAnalysee = bougie;
-   if(Bars(_Symbol, _Period) < InpEmaLente + InpSrProfondeur + InpSrPivot + 5 || !EntreePermise())
+   // Hors des heures choisies, la bougie garde sa chance : elle sera étudiée à l'ouverture de la plage,
+   // si aucune autre ne s'est fermée entre-temps. Sans cela, une bougie d'un jour, fermée à minuit,
+   // ne donnerait jamais d'entrée avec une plage de 8 h à 20 h.
+   if(HorsHoraires())
+   {
+      Decision(SIT_HEURES);
       return;
+   }
+   g_derniereBougieAnalysee = bougie;
+   if(Bars(_Symbol, _Period) < InpEmaLente + InpSrProfondeur + InpSrPivot + 5)
+   {
+      Decision(SIT_HISTORIQUE);
+      return;
+   }
+   if(!EntreePermise())
+      return;
+   Decision(SIT_ANALYSE);
+   if(g_journal != INVALID_HANDLE)
+   {
+      g_controlesAchat = Controles(1);
+      g_controlesVente = Controles(-1);
+   }
    Signal s;
    s.sens = 0; s.limite = false; s.entree = 0; s.repere = 0;
    if(ChercherSignal(1, s) || ChercherSignal(-1, s))
@@ -891,10 +1237,8 @@ void EcrireBougies(const int f, const bool &garde[], const int nombre)
 
 double OnTester()
 {
-   string nom = "mt5web\\" + (InpTestId == "" ? "sans-identifiant" : InpTestId) + ".csv";
-   int f = FileOpen(nom, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
-   if(f == INVALID_HANDLE)                        // dossier commun refusé : dossier de l'agent de test
-      f = FileOpen(nom, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   FermerJournal();
+   int f = OuvrirFichier(InpTestId == "" ? "sans-identifiant" : InpTestId);
    if(f == INVALID_HANDLE)
    {
       Print("Impossible d'écrire le fichier de résultats");

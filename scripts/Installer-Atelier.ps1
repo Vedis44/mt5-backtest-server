@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Installe la page web de l'atelier de bots sur la VM.
+    Installe Cairn, la page web des bots, sur la VM.
 
 .DESCRIPTION
     1. crée l'environnement Python web\.venv ;
@@ -43,4 +43,4 @@ if (-not (Test-Path -LiteralPath (Join-Path $DossierWeb 'donnees\utilisateurs.js
     if ($LASTEXITCODE -ne 0) { throw "Accès non créé. Relancez ce script." }
 }
 
-Write-Host "[OK] Atelier installé. Démarrez-le avec .\scripts\Demarrer-Atelier.ps1"
+Write-Host "[OK] Cairn est installé. Démarrez-le avec .\scripts\Demarrer-Atelier.ps1"

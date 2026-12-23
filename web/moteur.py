@@ -5,7 +5,8 @@ File d'attente des backtests : lance MetaTrader 5, un test à la fois.
 Pour chaque test :
   1. écrit les réglages du robot (.set) et la configuration du testeur (.ini) ;
   2. lance terminal64.exe /portable /config:... et attend sa fermeture ;
-  3. lit le fichier de résultats écrit par le robot (fonction OnTester).
+  3. lit le fichier de résultats écrit par le robot (fonction OnTester) ;
+  4. prépare le journal du robot pour la page qui le rejoue (rejeu.py).
 """
 
 import csv
@@ -21,12 +22,14 @@ from pathlib import Path
 import analyse
 import base
 import reglages
+import rejeu
 
 MT5 = Path(os.getenv("MT5_PATH", r"C:\MT5"))
 DEPOT = Path(__file__).resolve().parent.parent
 RAPPORTS = DEPOT / "reports" / "web"
 ROBOT = r"Projet\BotModulaire"
 FICHIER_ROBOT = MT5 / "MQL5" / "Experts" / "Projet" / "BotModulaire.ex5"
+CODE_ROBOT = DEPOT / "experts" / "bot-modulaire" / "BotModulaire.mq5"
 # Dossier commun de MetaTrader, utilisé par le robot pour écrire ses résultats
 COMMUN = Path(os.getenv("APPDATA", "")) / "MetaQuotes" / "Terminal" / "Common" / "Files" / "mt5web"
 DELAI_MAX = 60 * 60  # secondes
@@ -43,6 +46,16 @@ class TestEchoue(Exception):
 
 class TestAnnule(Exception):
     pass
+
+
+def etat_robot():
+    """« absent », « ancien » (le code a changé depuis la compilation) ou « pret »."""
+    if not FICHIER_ROBOT.exists():
+        return "absent"
+    compile_depuis = FICHIER_ROBOT.with_suffix(".mq5")    # copie laissée par Compiler-Robots.ps1
+    if CODE_ROBOT.exists() and compile_depuis.exists() and compile_depuis.read_bytes() != CODE_ROBOT.read_bytes():
+        return "ancien"
+    return "pret"
 
 
 def mt5_ouvert():
@@ -64,7 +77,8 @@ def ecrire_fichiers(test, dossier):
     nom_set = f"web_{ident}.set"
     dossier_set = MT5 / "MQL5" / "Profiles" / "Tester"
     dossier_set.mkdir(parents=True, exist_ok=True)
-    valeurs = {"InpTestId": ident, **reglages.vers_mql(test["params"])}
+    valeurs = {"InpTestId": ident, **reglages.vers_mql(test["params"]),
+               "InpRejeu": "false" if test["role"] == "variante" else "true"}   # une grille de variantes n'a pas besoin d'être rejouée
     # MetaTrader enregistre ses propres fichiers .set en UTF-16
     (dossier_set / nom_set).write_text("".join(f"{k}={v}\n" for k, v in valeurs.items()), encoding="utf-16")
 
@@ -91,6 +105,26 @@ def trouver_resultat(ident):
     return next((c for c in candidats if c.exists()), None)
 
 
+def preparer_rejeu(ident, dossier):
+    """Découpe le journal du robot pour la page. Le test reste valable même si cette étape échoue."""
+    journal = trouver_resultat(f"{ident}-rejeu")
+    if journal:
+        try:
+            with journal.open(encoding="ascii", errors="replace") as lignes:
+                rejeu.preparer(lignes, dossier / "rejeu")
+        except Exception as e:
+            print(f"Rejeu du test {ident} impossible : {type(e).__name__} : {e}")
+
+
+def effacer(fichier):
+    """Supprime un fichier de travail. MetaTrader peut encore le tenir ouvert juste après un arrêt : sans gravité."""
+    try:
+        if fichier:
+            fichier.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def dernier_journal():
     """Dernières lignes utiles du journal du testeur, pour comprendre un échec."""
     fichiers = sorted((MT5 / "Tester" / "logs").glob("*.log"), key=lambda f: f.stat().st_mtime)
@@ -104,8 +138,9 @@ def dernier_journal():
 
 def executer(test):
     ident = test["id"]
-    if not FICHIER_ROBOT.exists():
-        raise TestEchoue("Robot introuvable : lancez scripts\\Compiler-Robots.ps1 sur la VM.")
+    if etat_robot() != "pret":
+        # Un robot plus ancien ignorerait les nouveaux réglages sans le dire
+        raise TestEchoue("Le robot n'est pas compilé dans sa dernière version : lancez scripts\\Compiler-Robots.ps1 sur la VM.")
     while mt5_ouvert():
         etat["message"] = "MetaTrader est ouvert sur la VM : fermez-le pour lancer les tests."
         if _en_cours["annule"]:
@@ -144,9 +179,11 @@ def executer(test):
         # Gardé avec le test : les graphiques des trades y lisent leurs bougies
         fichier = dossier / "resultat.csv"
         shutil.move(str(source), fichier)
+        preparer_rejeu(ident, dossier)
         return analyse.lire(fichier.read_text(encoding="ascii", errors="replace"), ident)
     finally:
-        fichier_set.unlink(missing_ok=True)
+        effacer(fichier_set)
+        effacer(trouver_resultat(f"{ident}-rejeu"))
 
 
 def effacer_fichiers(ident):

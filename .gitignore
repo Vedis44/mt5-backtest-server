@@ -23,7 +23,7 @@ reports/*
 # Journaux de compilation et du testeur
 *.log
 
-# --- Atelier web : bots, tests et mots de passe (VM uniquement) ------
+# --- Cairn : bots, tests, vidéo et mots de passe (VM uniquement) -----
 web/donnees/
 
 # --- Python ----------------------------------------------------------

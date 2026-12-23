@@ -1,4 +1,5 @@
 {
+"atelier": {"id": "mt5", "nom": "Cairn MT5", "version": "7", "resume": "Backtest sur MetaTrader 5, sans argent réel.", "depot": 10000},
 "criteres": {"trades": 100, "facteur": 1.3, "baisse": 15, "facteurVerif": 1.1},
 "regles": {
   "repli": "Achat : la moyenne rapide est au-dessus de la lente et monte, le prix clôture au-dessus des deux. Un ordre attend sur la moyenne rapide. Stop sous le plus bas récent.",
@@ -9,14 +10,14 @@
   "perso": "Achat : le bot entre quand toutes les conditions cochées ci-dessous sont réunies, sur des bougies fermées. Stop sous le plus bas récent."
 },
 "questions": [
-  {"k": "idee", "l": "L'idée en une ou deux phrases", "h": "Pourquoi ce setup devrait gagner.", "requis": 1},
-  {"k": "marche", "l": "Marchés et durée des bougies", "h": "Par exemple : XAUUSD, 15 minutes.", "requis": 1},
+  {"k": "idee", "l": "L'idée en une ou deux phrases", "h": "Pourquoi cette stratégie devrait gagner.", "requis": 1},
+  {"k": "marche", "l": "Marchés et durée des bougies", "h": "Un ou plusieurs symboles de MetaTrader, et la durée d'une bougie.", "requis": 1},
   {"k": "contexte", "l": "Ce qui doit être vrai avant de chercher une entrée", "h": "Tendance, heure, zone, indicateur et sa période."},
   {"k": "entree", "l": "Le signal d'entrée exact", "h": "Assez précis pour que deux personnes entrent sur la même bougie. Ordre immédiat ou en attente à un prix ?", "requis": 1},
   {"k": "stop", "l": "Où placer le stop", "h": "", "requis": 1},
   {"k": "sortie", "l": "Quand sortir", "h": "Objectif, vente en plusieurs fois, stop déplacé.", "requis": 1},
   {"k": "eviter", "l": "Quand ne pas entrer", "h": "Annonces, jours, écart trop grand, signal trop ancien."},
-  {"k": "exemples", "l": "Exemples de dates où il a bien marché, et mal marché", "h": "Ils serviront à vérifier que le bot fait la même chose que vous."}
+  {"k": "exemples", "l": "Dates où elle a bien marché, et mal marché", "h": "Elles serviront à vérifier que le bot fait la même chose que vous."}
 ],
 "modeles": [
   {"id": "repli", "n": "Tendance et repli", "d": "Le marché avance, le prix revient sur sa moyenne rapide, le bot entre dans le sens de la tendance.", "r": {}},
@@ -26,7 +27,7 @@
   {"id": "rsi", "n": "RSI", "d": "Le RSI mesure la vitesse du mouvement. Le bot entre quand il ressort d’une zone extrême.", "r": {"setup": "rsi"}},
   {"id": "niveaux", "n": "Supports et résistances", "d": "Le bot joue le rebond sur un ancien creux ou sommet, ou sa cassure.", "r": {"setup": "niveaux"}},
   {"id": "perso", "n": "Stratégie personnelle", "d": "Vous cochez vos propres conditions : moyennes, RSI, MACD, Bollinger, cassure ou figure en bougies. Le bot entre quand elles sont toutes réunies.", "r": {"setup": "perso"}},
-  {"id": "origine", "n": "Repli de tendance, sans levier", "d": "Achats seulement, position limitée au capital, risque de 1 % et objectif à deux fois le risque. C'est la configuration de référence de l'atelier.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
+  {"id": "origine", "n": "Repli de tendance, sans levier", "d": "Achats seulement, position limitée au capital, risque de 1 % et objectif à deux fois le risque. C'est la configuration de référence de Cairn.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
 ],
 "sections": [
 {"id": "marche", "n": "Marché", "f": [
@@ -35,7 +36,7 @@
   {"t": "l", "k": "sens", "l": "Sens des trades", "d": "deux", "v": [["achats", "Achats", 0], ["ventes", "Ventes", 1], ["deux", "Les deux", 2]], "h": "", "mql": "InpSens"}
 ]},
 {"id": "entree", "n": "Entrée", "f": [
-  {"t": "l", "k": "setup", "l": "Setup", "d": "repli", "v": [["repli", "Tendance et repli", 0], ["fvg", "FVG", 1], ["zones", "Supply et demand", 2], ["rsi", "RSI", 3], ["niveaux", "Supports et résistances", 4], ["perso", "Stratégie personnelle", 5]], "h": "", "mql": "InpSetup"},
+  {"t": "l", "k": "setup", "l": "Stratégie", "d": "repli", "v": [["repli", "Tendance et repli", 0], ["fvg", "FVG", 1], ["zones", "Supply et demand", 2], ["rsi", "RSI", 3], ["niveaux", "Supports et résistances", 4], ["perso", "Stratégie personnelle", 5]], "h": "", "mql": "InpSetup"},
   {"t": "n", "k": "fvgTaille", "l": "Taille minimale du vide", "u": "× ATR", "d": 0.5, "min": 0.05, "max": 10, "pas": 0.05, "h": "L'ATR est l'amplitude moyenne d'une bougie.", "mql": "InpFvgTaille", "setup": ["fvg"]},
   {"t": "n", "k": "fvgEntree", "l": "Profondeur de l’entrée", "u": "% du vide", "d": 0, "min": 0, "max": 100, "pas": 5, "h": "0 = au bord, 50 = au milieu.", "mql": "InpFvgEntree", "setup": ["fvg"]},
   {"t": "n", "k": "zoneImpulsion", "l": "Force du départ", "u": "× ATR", "d": 1.5, "min": 0.2, "max": 10, "pas": 0.1, "h": "Taille de la bougie qui quitte la zone.", "mql": "InpZoneImpulsion", "setup": ["zones"]},

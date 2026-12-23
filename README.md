@@ -37,7 +37,7 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 | `experts/` | Robots MQL5 (`.mq5`), un dossier par stratégie |
 | `tester/` | Modèles de fichiers `.ini` du testeur |
 | `scripts/` | Scripts PowerShell (backtest, compilation, synchronisation) |
-| `web/` | Atelier web : création, test et comparaison des bots |
+| `web/` | Cairn, la page web : création, test, rejeu et comparaison des bots |
 | `discord-bot/` | Bot Discord en Python (en pause) |
 | `reports/` | Rapports générés (exclus de Git) |
 
@@ -53,9 +53,9 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 - Création de la VM : [`docs/installation-vm.md`](docs/installation-vm.md)
 - Installation de MetaTrader 5 : [`docs/installation-mt5.md`](docs/installation-mt5.md)
 
-### Atelier web
+### Cairn, la page web
 
-Une page web pour créer des bots, les tester dans MetaTrader 5 et comparer les résultats, sans argent réel. Installation, démarrage et dépannage : [`docs/atelier-web.md`](docs/atelier-web.md). Règles des setups : [`docs/strategies/bot-modulaire.md`](docs/strategies/bot-modulaire.md).
+Cairn sert à créer des bots, à les tester dans MetaTrader 5, à les regarder agir au ralenti et à comparer les résultats, sans argent réel. Installation, démarrage et dépannage : [`docs/cairn.md`](docs/cairn.md). Règles des setups : [`docs/strategies/bot-modulaire.md`](docs/strategies/bot-modulaire.md).
 
 ### Lancer un backtest à la main (dans la VM, MT5 fermé)
 

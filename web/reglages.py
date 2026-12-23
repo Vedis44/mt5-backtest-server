@@ -68,6 +68,9 @@ def verifier(recus):
         raise ReglageInvalide("La moyenne lente doit être plus longue que la rapide.")
     if params["stopMax"] < params["stopMin"]:
         raise ReglageInvalide("Le stop maximal doit dépasser le stop minimal.")
+    durees = ["M5", "M15", "M30", "H1", "H4", "D1"]
+    if params["tendanceSup"] != "non" and durees.index(params["tendanceSup"]) <= durees.index(params["periode"]):
+        raise ReglageInvalide("La tendance de fond doit se lire sur une bougie plus longue que celle du bot.")
     if params["frsiMax"] <= params["frsiMin"]:
         raise ReglageInvalide("Le plafond du RSI doit dépasser son minimum.")
     if params["setup"] == "perso":

@@ -1,16 +1,16 @@
 ﻿<#
 .SYNOPSIS
-    Démarre l'atelier tout seul à chaque ouverture de votre session Windows.
+    Démarre Cairn tout seul à chaque ouverture de votre session Windows.
 
 .DESCRIPTION
     Crée la tâche planifiée « Atelier de bots ». Elle lance Demarrer-Atelier.ps1
     dans votre session, car MetaTrader a besoin d'un bureau. Après un redémarrage
     de la VM, il faut donc ouvrir votre session une fois. Vous pouvez ensuite
     fermer la fenêtre du bureau à distance, sans vous déconnecter.
-    L'atelier tourne avec des droits d'utilisateur simple, pas d'administrateur.
+    Cairn tourne avec des droits d'utilisateur simple, pas d'administrateur.
 
 .PARAMETER Reseau
-    Rend la page visible depuis le réseau local (voir docs\atelier-web.md).
+    Rend la page visible depuis le réseau local (voir docs\cairn.md).
 
 .PARAMETER Retirer
     Supprime la tâche planifiée.
@@ -47,7 +47,7 @@ if ($Reseau) { $Arguments += ' -Reseau' }
 
 $Utilisateur = "$env:USERDOMAIN\$env:USERNAME"
 
-# L'atelier tourne sans droits administrateur : il lui faut seulement écrire dans ces trois dossiers
+# Cairn tourne sans droits administrateur : il lui faut seulement écrire dans ces trois dossiers
 $Depot = Split-Path -Parent $PSScriptRoot
 foreach ($Dossier in (Join-Path $Depot 'web\donnees'), (Join-Path $Depot 'reports'), 'C:\MT5') {
     if (-not (Test-Path -LiteralPath $Dossier)) { throw "Dossier introuvable : $Dossier" }
@@ -58,10 +58,10 @@ foreach ($Dossier in (Join-Path $Depot 'web\donnees'), (Join-Path $Depot 'report
 $Action      = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Arguments
 $Declencheur = New-ScheduledTaskTrigger -AtLogOn -User $Utilisateur
 $Compte      = New-ScheduledTaskPrincipal -UserId $Utilisateur -LogonType Interactive -RunLevel Limited
-# Pas de durée maximale, et trois nouvelles tentatives si l'atelier s'arrête sur une erreur
+# Pas de durée maximale, et trois nouvelles tentatives s'il s'arrête sur une erreur
 $Options     = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
 Register-ScheduledTask -TaskName $NomTache -Action $Action -Trigger $Declencheur -Principal $Compte -Settings $Options -Force | Out-Null
 
-Write-Host "[OK] L'atelier démarrera à chaque ouverture de session de $Utilisateur."
+Write-Host "[OK] Cairn démarrera à chaque ouverture de session de $Utilisateur."
 Write-Host "     Pour le lancer maintenant : Start-ScheduledTask -TaskName '$NomTache'"

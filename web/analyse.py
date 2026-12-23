@@ -110,22 +110,26 @@ def statistiques(trades):
     }
 
 
-def hasard(trades, depot, tirages=1000):
+def hasard(trades, depot, tirages=1000, points=40):
     """
     Rejoue le test avec plus ou moins de chance : on tire au sort, avec remise, autant de
     trades que dans le test, un grand nombre de fois. Renvoie la baisse habituelle, celle
     dépassée une fois sur vingt et la part des tirages qui finissent en perte.
+    eventail : à intervalles réguliers, le capital sous lequel passent 5, 25, 50, 75 et 95 % des tirages.
     """
     if not trades or len(trades) < 20:
         return None                             # trop peu de trades pour que ce calcul ait un sens
     gains = [t["gain"] for t in trades]
     tirages = max(200, min(tirages, 500_000 // len(gains)))
     sort = random.Random(1)                     # même graine : le même test donne toujours le même chiffre
-    baisses, pertes = [], 0
+    releves = [round(len(gains) * i / points) for i in range(points + 1)]
+    baisses, chemins, pertes = [], [], 0
     for _ in range(tirages):
+        chemin = list(itertools.accumulate(sort.choices(gains, k=len(gains)), initial=depot))
+        chemins.append([chemin[i] for i in releves])
         plus_haut = capital = depot
         pire = 0.0
-        for capital in itertools.accumulate(sort.choices(gains, k=len(gains)), initial=depot):
+        for capital in chemin:
             if capital > plus_haut:
                 plus_haut = capital
             elif (plus_haut - capital) / plus_haut > pire:
@@ -133,8 +137,9 @@ def hasard(trades, depot, tirages=1000):
         baisses.append(min(pire, 1.0))
         pertes += capital < depot
     baisses.sort()
+    eventail = [[round(capitaux[int(tirages * p)], 2) for p in (0.05, 0.25, 0.5, 0.75, 0.95)] for capitaux in map(sorted, zip(*chemins))]
     return {"tirages": tirages, "habituelle": round(baisses[tirages // 2] * 100, 1),
-            "severe": round(baisses[int(tirages * 0.95)] * 100, 1), "en_perte": round(pertes / tirages * 100)}
+            "severe": round(baisses[int(tirages * 0.95)] * 100, 1), "en_perte": round(pertes / tirages * 100), "eventail": eventail}
 
 
 def bougies(fichier, debut, fin, avant=40, apres=20):

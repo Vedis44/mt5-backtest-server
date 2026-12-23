@@ -1,24 +1,24 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Atelier de bots</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Cairn</title>
 <link rel="icon" href="/static/icone.svg">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="preload" href="/static/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
-<header hidden><div class="large">
-  <b>Atelier de bots</b>
-  <nav aria-label="Principale"><a href="#/">Bots</a><a href="#/comparer">Comparer</a><a href="#/setups">Setups</a><a href="#/acces" id="nav-acces" hidden>Accès</a></nav>
-  <span id="file" role="status"></span>
-  <button class="b lien" data-a="theme">Clair ou sombre</button>
-  <button class="b lien" data-a="compte">Mon compte</button>
-</div></header>
+<a class="eviter" href="#contenu" data-a="contenu">Aller au contenu</a>
+<header class="barre" id="barre" hidden></header>
 <div id="alerte"></div>
-<main class="large" tabindex="-1"></main>
-<dialog></dialog>
-<div id="msg" role="status"></div>
-<script src="/static/app.js"></script>
+<main id="contenu" tabindex="-1"><p class="page doux">Chargement.</p></main>
+<nav class="onglets-bas" id="bas" aria-label="Rubriques" hidden></nav>
+<dialog id="fenetre"></dialog>
+<div id="bulle" role="dialog" aria-label="Définition" hidden></div>
+<p id="msg" role="status"></p>
+<noscript>Activez JavaScript pour utiliser Cairn.</noscript>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

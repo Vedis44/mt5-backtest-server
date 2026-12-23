@@ -1,8 +1,8 @@
-# Robot modulaire : règles des setups et choix par défaut
+# Robot modulaire : règles des stratégies et choix par défaut
 
-Le robot `experts/bot-modulaire/BotModulaire.mq5` contient cinq setups. La page web choisit lequel utiliser et avec quels réglages.
+Le robot `experts/bot-modulaire/BotModulaire.mq5` contient cinq stratégies, plus une stratégie à composer soi-même. La page web choisit laquelle utiliser et avec quels réglages.
 
-> **Ces règles et ces valeurs sont des choix par défaut proposés par Claude le 23/12/2026, pas ceux du collègue.** Seul le setup « Tendance et repli » reprend son fichier `kraken_bot.py`. Elles servent à faire fonctionner la solution et à comparer des bots. Elles ne sont pas une recommandation de placer de l'argent.
+> **Ces règles et ces valeurs sont des choix par défaut proposés par Claude le 23/12/2026, pas ceux du collègue.** Seule la stratégie « Tendance et repli » reprend son fichier `kraken_bot.py`. Elles servent à faire fonctionner la solution et à comparer des bots. Elles ne sont pas une recommandation de placer de l'argent.
 
 ## Vocabulaire
 
@@ -12,11 +12,11 @@ Le robot `experts/bot-modulaire/BotModulaire.mq5` contient cinq setups. La page 
 - **Stop** : le prix où le bot accepte sa perte. **Objectif** : le prix où il prend son gain.
 - **Spread** : l'écart entre le prix d'achat et le prix de vente, un coût payé à chaque trade.
 
-## Les cinq setups, côté achat
+## Les cinq stratégies, côté achat
 
 Les ventes suivent exactement les mêmes règles à l'envers.
 
-| Setup | Signal | Entrée | Stop placé sous |
+| Stratégie | Signal | Entrée | Stop placé sous |
 | --- | --- | --- | --- |
 | Tendance et repli | EMA 50 au-dessus de l'EMA 200, EMA 50 qui monte sur 5 bougies, clôture au-dessus des deux | Ordre en attente sur l'EMA 50 | Le plus bas des 10 dernières bougies |
 | FVG | Le plus bas de la 3e bougie est au-dessus du plus haut de la 1re : un vide d'au moins 0,5 ATR | Ordre en attente au bord du vide, au premier retour | L'autre bord du vide |
@@ -25,7 +25,7 @@ Les ventes suivent exactement les mêmes règles à l'envers.
 | Supports et résistances, rebond | Le prix touche un ancien creux (5 bougies plus hautes de chaque côté) et clôture en hausse au-dessus | Immédiate | Le plus bas des 10 dernières bougies |
 | Supports et résistances, cassure | Première clôture au-dessus d'un ancien sommet | Immédiate | Le plus bas des 10 dernières bougies |
 
-Un vide ou une zone expire après 30 bougies. Par défaut, les quatre derniers setups ne prennent que les trades dans le sens de la tendance.
+Un vide ou une zone expire après 30 bougies. Par défaut, les quatre dernières stratégies ne prennent que les trades dans le sens de la tendance.
 
 ## La stratégie personnelle
 
@@ -42,9 +42,9 @@ L'utilisateur coche ses conditions. Toutes doivent apparaître en 3 bougies au p
 | Englobante | Bougie en hausse qui clôture au-dessus de l'ouverture de la précédente, qui baissait | L'inverse |
 | Longue mèche | Mèche basse d'au moins deux tiers de la bougie | Mèche haute |
 
-L'entrée est immédiate, ou en attente à un prix plus favorable, mesuré en ATR. Le stop se place derrière l'extrême récent, comme pour le setup RSI. La ligne de signal du MACD est une moyenne exponentielle : celle affichée par MetaTrader est une moyenne simple, donc un peu différente.
+L'entrée est immédiate, ou en attente à un prix plus favorable, mesuré en ATR. Le stop se place derrière l'extrême récent, comme pour la stratégie RSI. La ligne de signal du MACD est une moyenne exponentielle : celle affichée par MetaTrader est une moyenne simple, donc un peu différente.
 
-Une règle impossible à composer ainsi se décrit dans la page **Setups**.
+Une règle impossible à composer ainsi se décrit dans la page **Stratégies**.
 
 ## Les filtres
 
@@ -56,7 +56,7 @@ Un filtre ne crée aucun signal : il en écarte. Tous se cumulent, et aucun n'es
 | RSI | Le RSI est entre les deux limites, 0 et 70 au départ | Limites inversées autour de 50 : entre 30 et 100 |
 | Volume | La bougie du signal fait au moins 1 × le volume moyen des 20 précédentes | Même règle |
 
-Le filtre RSI ne s'applique pas au setup RSI. Sur le forex, le volume de MetaTrader compte les changements de prix, pas les quantités échangées.
+Le filtre RSI ne s'applique pas à la stratégie RSI. Sur le forex, le volume de MetaTrader compte les changements de prix, pas les quantités échangées.
 
 ## Le levier
 
@@ -66,9 +66,11 @@ Le levier se choisit dans la fenêtre de test, de 1:1 à 1:100. Il réduit l'arg
 
 - Une seule position à la fois, deux entrées par jour au plus.
 - Le signal est cherché une fois par bougie, sur des bougies fermées. Le bot ne connaît jamais la suite.
+- Hors des heures d'entrée, le bot attend. La dernière bougie fermée est étudiée dès la première heure permise.
 - Le stop n'est jamais plus proche que le minimum. S'il dépasse le maximum, le trade n'est pas pris.
 - La taille de la position est calculée pour perdre le pourcentage choisi si le stop est touché, frais non compris.
 - Le robot refuse de fonctionner hors du testeur de stratégie.
+- Si la page le demande (`InpRejeu`), il note chaque bougie et chaque décision dans un journal, pour revoir le test au ralenti. Ce journal ne change aucune décision.
 
 ## Choix par défaut pour les tests
 
@@ -99,6 +101,6 @@ Essayer beaucoup de valeurs finit toujours par en trouver une qui gagne sur le p
 
 ## Questions qui restent pour le collègue
 
-1. Les règles de chaque setup ci-dessus correspondent-elles à sa façon de trader ? Sinon, que change-t-il ?
+1. Les règles de chaque stratégie ci-dessus correspondent-elles à sa façon de trader ? Sinon, que change-t-il ?
 2. A-t-il déjà des robots `.mq5` ou `.ex5` à tester ?
 3. Quel gain, quelle baisse et combien de trades lui feraient dire qu'un bot est bon ?

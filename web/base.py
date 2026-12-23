@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS tests (
     params TEXT NOT NULL, config TEXT NOT NULL, resume TEXT, liste TEXT, erreur TEXT,
     cree TEXT NOT NULL, fini TEXT);
 CREATE INDEX IF NOT EXISTS tests_bot ON tests(bot);
-CREATE TABLE IF NOT EXISTS idees (           -- setups décrits par les utilisateurs
+CREATE TABLE IF NOT EXISTS idees (           -- stratégies décrites par les utilisateurs
     id TEXT PRIMARY KEY, auteur TEXT NOT NULL, nom TEXT NOT NULL, reponses TEXT NOT NULL,
     etat TEXT NOT NULL,         -- brouillon, envoye, programme
     cree TEXT NOT NULL);
@@ -99,6 +99,16 @@ def attribuer_bots_sans_auteur(nom):
         con.execute("UPDATE bots SET auteur = ? WHERE auteur = ''", (nom,))
 
 
+def completer_reglages(defauts):
+    """Un réglage ajouté par une mise à jour prend sa valeur de départ dans les bots et les tests déjà enregistrés."""
+    with connexion() as con:
+        for table in ("bots", "tests"):
+            for l in con.execute(f"SELECT id, params FROM {table}").fetchall():
+                params = json.loads(l["params"])
+                if defauts.keys() - params.keys():
+                    con.execute(f"UPDATE {table} SET params = ? WHERE id = ?", (json.dumps({**defauts, **params}), l["id"]))
+
+
 def supprimer_bot(ident):
     with connexion() as con:
         con.execute("DELETE FROM bots WHERE id = ?", (ident,))
@@ -161,7 +171,7 @@ def supprimer_test(ident):
         con.execute("DELETE FROM tests WHERE id = ? AND etat NOT IN ('attente', 'cours')", (ident,))
 
 
-# --- Setups décrits par les utilisateurs --------------------------------
+# --- Stratégies décrites par les utilisateurs --------------------------------
 
 def idees():
     with connexion() as con:
