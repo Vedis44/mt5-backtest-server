@@ -1,14 +1,16 @@
 /* Pages générales : accueil, modèles, stratégies, guide, accès et connexion. */
 
 import {$, $$, api, bandeau, esc, icone, jour, memoire, nb, pluriel, riche, signe, txt, typo} from "./outils.js";
-import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, enService, facteurTexte, kraken, libelle, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
+import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, enService, facteurTexte, kraken, libelle, LIEN_BOTS, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
+import {pageCreation} from "./creation.js";
+import {boutonDe, chemin, parcours, pierres, prochaine} from "./parcours.js";
 import {ETAPES, EXEMPLE, STRATEGIES, aide, etapesDe, selon} from "./textes.js";
 import {GUIDE, LEXIQUE, SEULEMENT} from "./guide.js";
 import {hauteurPlan, plan} from "./plan.js";
 import {FIGURES, mini} from "./graphiques.js";
 import {pastilles} from "./resultats.js";
 
-/* ---------------- Accueil : la liste des bots ---------------- */
+/* ---------------- La liste des bots, accueil de Cairn MT5 ---------------- */
 
 let recherche = "", ordre = "recent";
 
@@ -18,12 +20,25 @@ export function pageAccueil() {
   const resultat = b => dernierTest(b)?.resume.net_pct ?? -Infinity;
   const tries = [...bots].sort({recent: () => 0, resultat: (a, b) => resultat(b) - resultat(a), nom: (a, b) => a.nom.localeCompare(b.nom, "fr")}[ordre]);
   const auteurs = [...new Set([nom, ...bots.map(b => b.auteur)])].filter(a => bots.some(b => b.auteur === a));
-  return `${bandeau("bots", "Bots", txt(A.atelier.resume), `<a class="b p" href="#/nouveau">${icone("plus")}Créer un bot</a>`)}
-    ${premiersPas()}
+  return `${bandeau("bots", "Bots", txt(A.atelier.resume), `${kraken() ? `<a class="b" href="#/comparer">${icone("comparer")}Comparer</a>` : ""}<a class="b p" href="#/nouveau">${icone("plus")}Créer un bot</a>`)}
+    ${kraken() ? "" : premiersPas()}
     ${bots.length > 5 ? `<div class="rang outils-liste"><label class="cherche">${icone("chercher")}<span class="cache">Chercher un bot</span><input type="search" data-cherche="bots" value="${esc(recherche)}" placeholder="Nom, marché ou stratégie"></label>
       <div class="rang serre pousse"><label for="ordre" class="petit doux">Trier par</label><select id="ordre" data-ordre>${[["recent", "date de création"], ["resultat", "résultat"], ["nom", "nom"]].map(([v, t]) => `<option value="${v}" ${v === ordre ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>` : ""}
-    ${auteurs.map(a => `<section class="groupe-bots">${auteurs.length > 1 || a !== nom ? `<h2>${a === nom ? "Mes bots" : "Bots de " + esc(a)}</h2>` : ""}<div class="feuille bots">${tries.filter(b => b.auteur === a).map(ligneBot).join("")}</div></section>`).join("")}
+    ${auteurs.map(a => `<section class="groupe-bots">${auteurs.length > 1 || a !== nom ? `<h2>${a === nom ? "Mes bots" : "Créés par " + esc(a)}</h2>` : ""}<div class="feuille bots">${tries.filter(b => b.auteur === a).map(kraken() ? ligneKraken : ligneBot).join("")}</div></section>`).join("")}
     <p class="vide feuille" id="rien" hidden>Aucun bot ne correspond à cette recherche.</p>`;
+}
+
+const texteBot = b => esc(`${b.nom} ${resumeBot(b.params)}`.toLowerCase());
+const dessinBot = b => `<a class="dessin" href="#/bot/${b.id}" tabindex="-1" aria-hidden="true">${plan(b.params, {largeur: 150, hauteur: 84, detail: "mini", sens: b.params.sens === "ventes" ? -1 : 1})}</a>`;
+const outilsBot = b => `<button class="b carre lien" data-a="copier" data-id="${b.id}" title="Dupliquer" aria-label="Dupliquer ${esc(b.nom)}">${icone("copier")}</button>${aMoi(b) ? `<button class="b carre lien" data-a="supprimer" data-id="${b.id}" title="Supprimer" aria-label="Supprimer ${esc(b.nom)}">${icone("effacer")}</button>` : ""}`;
+
+/* Kraken : chaque bot montre son chemin, et le bouton de sa prochaine étape */
+function ligneKraken(b) {
+  const e = parcours(b), s = prochaine(b, e);
+  return `<article class="bot chemine" data-texte="${texteBot(b)}">${dessinBot(b)}
+    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a></h3><p class="petit doux">${txt(libelle("setup", b.params.setup))}<br>${esc(b.params.symbole)}, ${txt(libelle("periode", b.params.periode))}</p></div>
+    ${chemin(e, b)}
+    <div class="rang actions">${boutonDe(s.action, b)}${outilsBot(b)}</div></article>`;
 }
 
 function ligneBot(b) {
@@ -32,10 +47,10 @@ function ligneBot(b) {
     : r?.trades ? `<a class="resultat" href="#/test/${t.id}">${mini(r)}<b class="${r.net > 0 ? "plus" : "moins"}">${signe(r.net_pct, 1)} %</b></a>
       <dl><div><dt>Trades</dt><dd>${r.trades}</dd></div><div><dt>Facteur</dt><dd>${facteurTexte(r)}</dd></div><div><dt>Baisse</dt><dd>${nb(r.baisse, 1)} %</dd></div><div><dt>Repères</dt><dd>${pastilles(t)}</dd></div></dl>`
     : r ? `<div class="attente"><a href="#/test/${t.id}">Aucun trade au dernier test</a></div>` : `<div class="attente doux">Pas encore testé</div>`;
-  return `<article class="bot" data-texte="${esc(`${b.nom} ${resumeBot(p)}`.toLowerCase())}"><a class="dessin" href="#/bot/${b.id}" tabindex="-1" aria-hidden="true">${plan(p, {largeur: 150, hauteur: 84, detail: "mini", sens: p.sens === "ventes" ? -1 : 1})}</a>
-    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a>${s ? `<a class="badge" href="#/direct/${s.id}">En service</a>` : ""}</h3><p class="petit doux">${txt(libelle("setup", p.setup))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}${kraken() ? "" : `, ${sensTexte(p)}`}</p></div>
+  return `<article class="bot" data-texte="${texteBot(b)}">${dessinBot(b)}
+    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a>${s ? `<a class="badge${s.compte === "reel" ? " vrai" : ""}" href="#/direct/${s.id}">${s.compte === "reel" ? "Argent réel" : "En service"}</a>` : ""}</h3><p class="petit doux">${txt(libelle("setup", p.setup))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}, ${sensTexte(p)}</p></div>
     <div class="chiffres">${chiffres}</div>
-    <div class="rang actions">${a ? `<button class="b" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>` : ""}<button class="b carre lien" data-a="copier" data-id="${b.id}" title="Dupliquer" aria-label="Dupliquer ${esc(b.nom)}">${icone("copier")}</button>${a ? `<button class="b carre lien" data-a="supprimer" data-id="${b.id}" title="Supprimer" aria-label="Supprimer ${esc(b.nom)}">${icone("effacer")}</button>` : ""}</div></article>`;
+    <div class="rang actions">${a ? `<button class="b" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>` : ""}${outilsBot(b)}</div></article>`;
 }
 
 export const reglerOrdre = v => { ordre = v; };
@@ -70,12 +85,13 @@ function accueilVide() {
 /* ---------------- Nouveau bot : choix du modèle ---------------- */
 
 export function pageNouveau() {
-  return `<a class="retour" href="#/">${icone("retour")}Bots</a><div class="tete"><div><h1>Choisir un modèle</h1><p class="doux">Un modèle est un bot complet, prêt à tester. Vous pourrez changer chaque réglage ensuite, même la stratégie.</p></div></div>
+  const texte = "Un modèle est un bot complet, prêt à tester. Vous pourrez changer chaque réglage ensuite, même la stratégie.";
+  return `<a class="retour" href="${LIEN_BOTS()}">${icone("retour")}Bots</a>${kraken() ? `${pageCreation()}<div class="tete modeles"><div><h2>Ou partez d'un modèle</h2><p class="doux">${texte}</p></div></div>` : `<div class="tete"><div><h1>Choisir un modèle</h1><p class="doux">${texte}</p></div></div>`}
     <div class="galerie">${A.def.modeles.map((m, i) => {
       const p = completer(m.r);
-      return `<article class="feuille modele">${plan(p, {largeur: 380, hauteur: 190, detail: "carte"})}<div class="dedans"><h2>${txt(m.n)}${i ? "" : `<span class="badge">Pour commencer</span>`}</h2><p>${txt(m.d)}</p>
+      return `<article class="feuille modele">${plan(p, {largeur: 380, hauteur: 190, detail: "carte"})}<div class="dedans"><h2>${txt(m.n)}${i || kraken() ? "" : `<span class="badge">Pour commencer</span>`}</h2><p>${txt(m.d)}</p>
         <p class="petit doux">${esc(p.symbole)}, bougies de ${txt(libelle("periode", p.periode))}, ${nb(p.risque)} % de risque, objectif à ${nb(p.ratio)} fois le risque</p>
-        <div class="rang"><button class="b ${i ? "" : "p"}" data-a="creer" data-id="${m.id}">Partir de ce modèle</button><a class="b lien" href="#/strategie/${p.setup}">Comment ça marche</a></div></div></article>`;
+        <div class="rang"><button class="b ${i || kraken() ? "" : "p"}" data-a="creer" data-id="${m.id}">Partir de ce modèle</button><a class="b lien" href="#/strategie/${p.setup}">Comment ça marche</a></div></div></article>`;
     }).join("")}</div>`;
 }
 
@@ -132,29 +148,35 @@ export async function images(id) {
 
 /* ---------------- Guide et lexique ---------------- */
 
-const lexiqueUtile = () => Object.entries(LEXIQUE).filter(([k]) => !SEULEMENT[kraken() ? "mt5" : "kraken"].includes(k)).sort((a, b) => a[1][0].localeCompare(b[1][0], "fr"));
-const PARCOURS = [["Choisissez une stratégie", "La règle qui dit quand entrer."], ["Réglez le bot", "Sortie, risque, protections, horaires."], ["Testez-le sur le passé", "Des années de prix rejouées en quelques instants."], ["Vérifiez et comparez", "Une période jamais vue, puis d'autres valeurs."]];
+const mot = id => { const [terme, definition] = LEXIQUE[id]; return [terme, selon(definition)]; };
+const lexiqueUtile = () => Object.keys(LEXIQUE).filter(k => !SEULEMENT[kraken() ? "mt5" : "kraken"].includes(k)).map(k => [k, mot(k)]).sort((a, b) => a[1][0].localeCompare(b[1][0], "fr"));
+const PARCOURS = {mt5: [["Choisissez une stratégie", "La règle qui dit quand entrer."], ["Réglez le bot", "Sortie, risque, protections, horaires."], ["Testez-le sur le passé", "Des années de prix rejouées en quelques instants."], ["Vérifiez et comparez", "Une période jamais vue, puis d'autres valeurs."]],
+  kraken: [["Créez un bot", "Quatre questions, déjà remplies."], ["Lisez son test", "Des années de prix passés, et quatre repères."], ["Laissez-le en simulation", "30 trades, ou trois mois, avec de l'argent fictif."], ["Décidez", "L'argent réel vient en dernier, si vous le voulez."]]};
 
 /* Une page ou un bloc du guide peut ne concerner qu'une version : pour: "mt5" ou "kraken" */
 const pourIci = x => !x.pour || x.pour === A.atelier.id;
 
 export function pageGuide(id) {
   const cles = [...Object.keys(GUIDE).filter(k => pourIci(GUIDE[k])), "lexique"], cle = cles.includes(id) ? id : "demarrer", lexique = cle === "lexique", g = GUIDE[cle], suivante = cles[cles.indexOf(cle) + 1];
-  const nom = k => k === "lexique" ? "Lexique" : GUIDE[k].n;
+  const nom = k => k === "lexique" ? "Lexique" : selon(GUIDE[k].n);
   return `${bandeau("guide", "Guide", "Tout ce qu'il faut savoir pour créer un bot, le tester et juger son résultat.")}
     <div class="guide${lexique ? " large" : ""}"><nav class="sommaire" aria-label="Pages du guide"><ul>${cles.map(k => `<li><a href="#/guide/${k}" ${k === cle ? 'aria-current="page"' : ""}>${nom(k)}</a></li>`).join("")}</ul></nav>
-    <article>${lexique ? pageLexique() : `<h2 class="titre-guide">${txt(g.titre)}</h2>${g.blocs.filter(pourIci).map(bloc).join("")}`}${suivante ? `<a class="b suivante" href="#/guide/${suivante}">${nom(suivante)}${icone("suite")}</a>` : ""}</article></div>`;
+    <article>${lexique ? pageLexique() : `<h2 class="titre-guide">${txt(selon(g.titre))}</h2>${g.blocs.filter(pourIci).map(bloc).join("")}`}${suivante ? `<a class="b suivante" href="#/guide/${suivante}">${nom(suivante)}${icone("suite")}</a>` : ""}</article></div>`;
 }
 const schemaCommente = () => { const p = completer({setup: "repli"}); return `${plan(p, {largeur: 620, hauteur: 360, capital: capitalExemple()})}<ol class="numeros petits">${etapesDe(p).map(x => `<li>${riche(x)}</li>`).join("")}</ol>`; };
 const paragraphes = p => [].concat(selon(p) || []).map(x => `<p>${riche(x)}</p>`).join("");
 function bloc(b) {
   return `<section>${b.t ? `<h3>${txt(b.t)}</h3>` : ""}${paragraphes(b.p)}
     ${b.figure ? `<figure class="feuille">${b.figure === "plan" ? schemaCommente() : FIGURES[b.figure]()}</figure>` : ""}
-    ${b.liste ? `<dl class="feuille definitions">${b.liste.map(([t, x]) => `<div><dt>${riche(t)}</dt><dd>${riche(selon(x))}</dd></div>`).join("")}</dl>` : ""}
-    ${b.parcours ? `<ol class="parcours">${PARCOURS.map(([t, x], i) => `<li><span class="num">${i + 1}</span><b>${t}</b><p>${x}</p></li>`).join("")}</ol>` : ""}
+    ${b.liste ? `<dl class="feuille definitions">${b.liste.map(([t, x]) => `<div><dt>${riche(selon(t))}</dt><dd>${riche(selon(x))}</dd></div>`).join("")}</dl>` : ""}
+    ${b.parcours ? `<ol class="parcours">${selon(PARCOURS).map(([t, x], i) => `<li><span class="num">${i + 1}</span><b>${t}</b><p>${x}</p></li>`).join("")}</ol>` : ""}
     ${b.etapes ? `<ol class="numeros grands">${A.def.sections.map(s => `<li><b>${txt(ETAPES[s.id].question)}</b> ${riche(selon(ETAPES[s.id].intro))}</li>`).join("")}</ol>` : ""}
-    ${b.questions ? `<div class="feuille questions">${b.questions.map(([q, r]) => `<details><summary>${txt(q)}</summary><p>${riche(selon(r))}</p></details>`).join("")}</div>` : ""}</section>`;
+    ${b.niveaux ? tableauNiveaux(selon(b.niveaux)) : ""}
+    ${b.questions ? `<div class="feuille questions">${b.questions.map(([q, r]) => [selon(q), r]).filter(([q]) => q).map(([q, r]) => `<details><summary>${txt(q)}</summary><p>${riche(selon(r))}</p></details>`).join("")}</div>` : ""}</section>`;
 }
+/* Backtest, démo ou simulation, réel : une colonne chacun. La première ligne donne les titres, la première case de chaque ligne, la question. */
+const tableauNiveaux = ([titres, ...lignes]) => `<div class="feuille scroll"><table class="niveaux"><thead><tr>${titres.map((t, i) => i ? `<th scope="col" class="${["backtest", "simulation", "reel"][i - 1]}">${pierres(i)}${txt(t)}</th>` : `<td></td>`).join("")}</tr></thead>
+  <tbody>${lignes.map(([q, ...l]) => `<tr><th scope="row">${txt(q)}</th>${l.map((x, i) => `<td data-l="${txt(titres[i + 1])}">${txt(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 function pageLexique() {
   return `<h2 class="titre-guide">Lexique</h2><p>Les mots soulignés en pointillé, partout dans Cairn, ouvrent ces définitions sur place.</p>
     <label class="cherche">${icone("chercher")}<span class="cache">Chercher un mot</span><input type="search" data-cherche="mots" placeholder="Chercher un mot"></label>
@@ -166,11 +188,11 @@ export function chercherMots(texte) {
 }
 
 /* Bulle de définition, ouverte sous le mot touché */
-export function definir(id, mot) {
-  const b = $("#bulle"), [t, d] = LEXIQUE[id], r = mot.getBoundingClientRect();
+export function definir(id, touche) {
+  const b = $("#bulle"), [t, d] = mot(id), r = touche.getBoundingClientRect();
   b.innerHTML = typo(`<b>${txt(t)}</b><p>${txt(d)}</p><div class="rang"><a href="#/guide/lexique">Voir le lexique</a><button class="b lien fin pousse" data-a="fermerbulle">Fermer</button></div>`);
   b.hidden = false;
-  b._mot = mot;
+  b._mot = touche;
   const l = b.offsetWidth, h = b.offsetHeight, dessous = r.bottom + h + 14 < innerHeight;
   b.style.left = Math.max(12, Math.min(innerWidth - l - 12, r.left - 12)) + "px";
   b.style.top = Math.max(12, dessous ? r.bottom + 8 : r.top - h - 8) + "px";
@@ -186,14 +208,20 @@ export function fermerBulle(rendre) {
 
 /* ---------------- Accès ---------------- */
 
-export function pageAcces(d) {
+const QUI_PEUT = "Chacun voit tous les bots, mais ne modifie que les siens. Un administrateur peut tout modifier et gérer les accès.";
+export const pageAcces = d => bandeau("acces", "Accès", QUI_PEUT) + contenuAcces(d);
+/* Kraken : ce contenu est un onglet de « Réglages », voir options.js */
+export function contenuAcces(d) {
   const attente = d.invitations.filter(n => !d.comptes.some(c => c.nom === n));
-  return `${bandeau("acces", "Accès", "Chacun voit tous les bots, mais ne modifie que les siens. Un administrateur peut tout modifier et gérer les accès.")}
-    <div class="deux"><section class="feuille dedans"><h2>Inviter quelqu'un</h2><ol class="numeros"><li>Donnez-lui un nom de connexion.</li><li>Envoyez-lui le lien en message privé. Il sert une seule fois, pendant 48 heures.</li><li>Il choisit lui-même son mot de passe : personne d'autre ne le connaît.</li></ol>
-      <form data-f="inviter"><div class="f"><label for="n">Nom de connexion</label><input id="n" name="nom" autocapitalize="none" autocomplete="off" spellcheck="false" required><small class="doux">2 à 30 lettres ou chiffres, sans accent ni espace.</small></div><p class="note rouge" role="alert" hidden></p><button class="b p">Créer le lien</button></form><div id="lien"></div></section>
-    <section class="feuille dedans"><h2>Personnes ayant un accès</h2><ul class="comptes">${d.comptes.map(c => `<li><div><b>${esc(c.nom)}</b><small class="doux">${c.admin ? "Administrateur" : "Utilisateur"}</small></div>${c.nom === A.etat.nom ? `<span class="petit doux">Vous</span>` : `<button class="b lien fin" data-a="retirer" data-id="${esc(c.nom)}">Retirer l'accès</button>`}</li>`).join("")}
+  return `<div class="deux"><section class="feuille dedans"><h2>Ajouter quelqu'un</h2>${kraken() ? `<p class="doux">${QUI_PEUT}</p>` : ""}
+      <form data-f="inviter"><div class="f"><label for="n">Nom de connexion</label><input id="n" name="nom" autocapitalize="none" autocomplete="off" spellcheck="false" required><small class="doux">2 à 30 lettres ou chiffres, sans accent ni espace.</small></div>
+        <fieldset><legend>Pour sa première connexion</legend><div class="seg"><label><input type="radio" name="mode" value="motdepasse" checked><span>Mot de passe par défaut</span></label><label><input type="radio" name="mode" value="lien"><span>Lien d'invitation</span></label></div></fieldset>
+        <div class="f" data-m="motdepasse"><label for="mp">Mot de passe par défaut</label><input id="mp" name="motdepasse" minlength="12" maxlength="200" autocapitalize="none" autocomplete="off" spellcheck="false" required><small class="doux">12 caractères au moins. À sa première connexion, cette personne en choisira un autre, que vous ne connaîtrez pas.</small></div>
+        <p class="doux" data-m="lien" hidden>Vous lui envoyez un lien en message privé. Il sert une seule fois, pendant 48 heures, et lui fait choisir son mot de passe.</p>
+        <p class="note rouge" role="alert" hidden></p><button class="b p">Créer l'accès</button></form><div id="lien"></div></section>
+    <section class="feuille dedans"><h2>Personnes ayant un accès</h2><ul class="comptes">${d.comptes.map(c => `<li><div><b>${esc(c.nom)}</b><small class="doux">${c.admin ? "Administrateur" : "Utilisateur"}${c.provisoire ? ", n'a pas encore choisi son mot de passe" : ""}</small></div>${c.nom === A.etat.nom ? `<span class="petit doux">Vous</span>` : `<button class="b lien fin" data-a="retirer" data-id="${esc(c.nom)}">Retirer l'accès</button>`}</li>`).join("")}
       ${attente.map(n => `<li><div><b>${esc(n)}</b><small class="doux">Invitation en attente</small></div><button class="b lien fin" data-a="retirer" data-id="${esc(n)}">Annuler l'invitation</button></li>`).join("")}</ul>
-      <p class="petit doux">Mot de passe oublié ? Créez un nouveau lien avec le même nom : ses bots sont conservés.</p></section></div>
+      <p class="petit doux">Mot de passe oublié ? Créez de nouveau l'accès avec le même nom : ses bots sont conservés.</p></section></div>
     ${codeSecret(d.surprise)}`;
 }
 /* Replié par défaut : le code ne doit pas se lire par-dessus votre épaule */
@@ -203,10 +231,11 @@ const codeSecret = s => `<details class="feuille" id="secret"><summary>Code secr
     <div class="f"><label for="sv">${s ? "Remplacer la vidéo" : "Vidéo"}</label><input id="sv" name="video" type="file" accept="video/mp4,video/webm,video/quicktime"><small class="doux">${s ? `La vidéo actuelle pèse ${nb(s.taille / 1e6, 1)} Mo. ` : ""}MP4 ou WebM, 500 Mo au plus.</small></div>
     <p class="note rouge" role="alert" hidden></p>
     <div class="rang"><button class="b p">Enregistrer</button>${s ? `<button type="button" class="b" data-a="voirsurprise" data-id="${esc(s.code)}">Voir la vidéo</button><button type="button" class="b lien" data-a="retirersurprise">Retirer la vidéo</button>` : ""}</div></form></div></details>`;
-export function lienInvitation(r) {
-  const local = ["127.0.0.1", "localhost"].includes(location.hostname);
-  return `<div class="note bleue"><p>Lien pour <b>${esc(r.nom)}</b> :</p><div class="rang"><input readonly aria-label="Lien d'invitation" value="${esc(location.origin)}/#/invitation/${r.jeton}"><button class="b" data-a="copierlien">${icone("copier")}Copier</button></div></div>
-    ${local ? `<p class="note">Vous êtes sur le serveur lui-même : ce lien ne marchera pas ailleurs. Ouvrez Cairn par l'adresse réseau du serveur, puis recréez le lien.</p>` : ""}`;
+/* Ce qu'il reste à transmettre. r.jeton : seulement avec un lien d'invitation */
+export function accesCree(r) {
+  const local = ["127.0.0.1", "localhost"].includes(location.hostname), adresse = `${esc(location.origin)}/${r.jeton ? "#/invitation/" + r.jeton : ""}`;
+  return `<div class="note bleue"><p>${r.jeton ? `Lien pour <b>${esc(r.nom)}</b> :` : `L'accès de <b>${esc(r.nom)}</b> est prêt. Donnez-lui son nom, le mot de passe par défaut et cette adresse :`}</p><div class="rang"><input readonly aria-label="${r.jeton ? "Lien d'invitation" : "Adresse de Cairn"}" value="${adresse}"><button class="b" data-a="copierlien">${icone("copier")}Copier</button></div></div>
+    ${local ? `<p class="note">Vous êtes sur le serveur lui-même : cette adresse ne marchera pas ailleurs. Ouvrez Cairn par l'adresse réseau du serveur${r.jeton ? ", puis recréez le lien" : " pour la copier"}.</p>` : ""}`;
 }
 
 /* ---------------- Connexion ---------------- */
@@ -215,11 +244,13 @@ const portail = formulaire => `<div class="portail"><div class="affiche nuit">${
 export const pageConnexion = () => portail(`<form data-f="connexion"><h1>Se connecter</h1>
   <div class="f"><label for="u">Nom</label><input id="u" name="nom" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
   <div class="f"><label for="m">Mot de passe</label><input id="m" name="motdepasse" type="password" autocomplete="current-password" required></div>
-  <p class="note rouge" role="alert" hidden></p><button class="b p">Se connecter</button><p class="petit doux">Mot de passe oublié ? Demandez un nouveau lien d'invitation à la personne qui gère Cairn.</p></form>`);
-export const pageInvitation = () => portail(`<form data-f="invitation"><h1>Bienvenue</h1><p>Choisissez votre mot de passe. Personne d'autre ne le verra.</p>
-  <div class="f"><label for="m1">Mot de passe</label><input id="m1" name="motdepasse" type="password" minlength="12" autocomplete="new-password" required><small class="doux">12 caractères au moins.</small></div>
+  <p class="note rouge" role="alert" hidden></p><button class="b p">Se connecter</button><p class="petit doux">Mot de passe oublié ? Demandez un nouvel accès à la personne qui gère Cairn.</p></form>`);
+const DEUX_FOIS = `<div class="f"><label for="m1">Votre mot de passe</label><input id="m1" name="motdepasse" type="password" minlength="12" autocomplete="new-password" required><small class="doux">12 caractères au moins.</small></div>
   <div class="f"><label for="m2">Encore une fois</label><input id="m2" name="encore" type="password" autocomplete="new-password" required></div>
-  <p class="note rouge" role="alert" hidden></p><button class="b p">Créer mon accès</button></form>`);
+  <p class="note rouge" role="alert" hidden></p>`;
+export const pageInvitation = () => portail(`<form data-f="invitation"><h1>Bienvenue</h1><p>Choisissez votre mot de passe. Personne d'autre ne le verra.</p>${DEUX_FOIS}<button class="b p">Créer mon accès</button></form>`);
+/* Première connexion avec un mot de passe par défaut */
+export const pageProvisoire = () => portail(`<form data-f="provisoire"><h1>Choisissez votre mot de passe</h1><p>Le mot de passe par défaut ne sert qu'une fois. Remplacez-le par le vôtre, que personne d'autre ne connaîtra.</p>${DEUX_FOIS}<button class="b p">Enregistrer et entrer</button><button type="button" class="b lien" data-a="quitter">Se déconnecter</button></form>`);
 
 export const fenetreCompte = () => `<form data-f="motdepasse"><div class="tete-fenetre"><h2>${esc(A.etat.nom)}</h2><button type="button" class="b carre" data-a="fermer" aria-label="Fermer">${icone("non")}</button></div>
   <h3>Changer de mot de passe</h3><div class="f"><label for="a0">Mot de passe actuel</label><input id="a0" name="ancien" type="password" autocomplete="current-password" required></div>

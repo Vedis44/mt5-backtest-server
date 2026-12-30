@@ -2,7 +2,8 @@
    Chaque fonction « tracer… » dessine dans un élément déjà affiché, à sa largeur réelle, et se redessine
    quand cette largeur change. */
 
-import {$, esc, euros, heure, iso, jour, lireDate, nb, signe, typo} from "./outils.js";
+import {$, esc, euros, heure, iso, jour, lireDate, moment, nb, signe, typo} from "./outils.js";
+import {aLHeure} from "./donnees.js";
 
 const f = x => +x.toFixed(1);
 
@@ -22,10 +23,16 @@ export function graduations(min, max, combien) {
   return t;
 }
 
-/* Dates rondes : années, trimestres ou mois selon la durée */
+/* Dates rondes : années, trimestres, mois, jours ou heures selon la durée */
 function dates(t0, t1, largeur) {
   const mois = (t1 - t0) / 2629800000, place = Math.max(2, Math.floor(largeur / 95)), pas = [1, 2, 3, 6, 12, 24, 36, 60, 120].find(x => mois / x <= place) || 240;
   const d = new Date(t0), t = [];
+  if (mois < 2.5) {
+    const heures = [1, 2, 3, 6, 12, 24, 48, 168, 336].find(x => (t1 - t0) / 36e5 / x <= place) || 672;
+    for (const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x <= t1; x.setHours(x.getHours() + heures))
+      if (x >= t0) t.push([+x, heures < 24 && x.getHours() ? x.getHours() + " h" : x.toLocaleDateString("fr-FR", {day: "numeric", month: "short"})]);
+    return t;
+  }
   for (let a = d.getFullYear(), m = 0; ; m += pas) {
     const x = +new Date(a, m, 1);
     if (x > t1) break;
@@ -86,6 +93,33 @@ export function tracerCapital(z, t) {
       montrer(Math.abs(pts[a][0] - x) < Math.abs(pts[b][0] - x) ? a : b);
     };
     svg.onpointerleave = svg.onblur = () => { c.setAttribute("hidden", ""); cacher(z); };
+    svg.onkeydown = ev => { if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); montrer(i + (ev.key === "ArrowLeft" ? -1 : 1)); } };
+  });
+}
+
+/* Journal des bots en service : ce que les trades finis ont rapporté en tout, l'un après l'autre.
+   l : du plus ancien au plus récent, avec les dates d'achat (du) et de vente (au) en secondes */
+export function tracerCumul(z, l) {
+  let c = 0;
+  const pts = [[l[0].du * 1000, 0, null], ...l.map(t => [t.au * 1000, c = +(c + t.gain).toFixed(2), t])], t0 = pts[0][0], t1 = pts[pts.length - 1][0], v = pts.map(p => p[1]), bas = Math.min(...v), haut = Math.max(...v);
+  suivre(z, L => {
+    const g = 66, d = 10, H = L < 560 ? 200 : 230, l = L - g - d, m = (haut - bas || 1) * .07, X = x => g + (x - t0) / (t1 - t0 || 1) * l, Y = y => 8 + (haut + m - y) / (haut - bas + 2 * m) * (H - 36);
+    const trace = `M${g} ${f(Y(0))}` + pts.slice(1).map(p => `H${f(X(p[0]))}V${f(Y(p[1]))}`).join("");
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" tabindex="0" aria-label="Résultat cumulé des trades finis, ${euros(c)} au dernier. Flèches gauche et droite pour passer d'un trade à l'autre.">
+      ${graduations(bas, haut, 4).map(y => `<path class="g-ligne" d="M${g} ${f(Y(y))}H${L - d}"/><text x="${g - 8}" y="${f(Y(y) + 4)}" text-anchor="end">${nb(y, haut - bas < 8 ? 2 : 0)} €</text>`).join("")}
+      ${dates(t0, t1, l).map(([x, n]) => `<text x="${f(X(x))}" y="${H - 6}" text-anchor="middle">${n}</text>`).join("")}
+      <path class="g-aire" d="${trace}V${f(Y(0))}H${g}z"/><path class="g-repere" d="M${g} ${f(Y(0))}H${L - d}"/><path class="g-courbe" d="${trace}"/>
+      <g class="g-curseur" hidden><path d="M0 8V${H - 28}"/><circle r="5"/></g></svg>`;
+    const svg = $("svg", z), cur = $(".g-curseur", z);
+    let i = pts.length - 1;
+    const montrer = k => {
+      i = Math.max(1, Math.min(pts.length - 1, k));
+      const [x, y, t] = pts[i];
+      cur.removeAttribute("hidden"); cur.setAttribute("transform", `translate(${f(X(x))} 0)`); $("circle", cur).setAttribute("cy", f(Y(y)));
+      bulle(z, X(x), Y(y), `<b>${euros(y)}</b><span>${moment(t.au)}</span><span>${esc(t.nom)} : ${euros(t.gain)}</span>`);
+    };
+    svg.onpointermove = ev => { const x = t0 + (ev.clientX - svg.getBoundingClientRect().left - g) / l * (t1 - t0); montrer(pts.reduce((a, p, k) => Math.abs(p[0] - x) < Math.abs(pts[a][0] - x) ? k : a, 1)); };
+    svg.onpointerleave = svg.onblur = () => { cur.setAttribute("hidden", ""); cacher(z); };
     svg.onkeydown = ev => { if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); montrer(i + (ev.key === "ArrowLeft" ? -1 : 1)); } };
   });
 }
@@ -233,6 +267,7 @@ export function grilleMois(mois) {
 
 export function dessinTrade(x, b, largeur) {
   const L = Math.max(300, largeur), H = L < 500 ? 330 : 400, D = 92, G = 6, achat = x.sens !== "vente", lu = d => +new Date(d.replace(" ", "T") + "Z") / 1000;
+  b = b.map(([d, ...reste]) => [aLHeure(d), ...reste]);          // comme les dates du trade
   // Écran étroit : seulement les bougies autour du trade, pour qu'elles restent lisibles
   const tient = Math.floor((L - D - G) / 4.5), rangDe = d => Math.max(0, b.findLastIndex(c => c[0] <= lu(d)));
   if (b.length > tient) { const fin = Math.min(b.length, rangDe(x.ferme) + 8), debut = Math.max(0, Math.min(rangDe(x.ouvert) - 6, fin - tient)); b = b.slice(debut, fin); }

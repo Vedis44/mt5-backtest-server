@@ -77,7 +77,14 @@ Cairn démarre alors à chaque ouverture de votre session. Après un redémarrag
 
 ## Gérer les accès
 
-Page **Accès** (administrateurs seulement) : tapez un nom, puis envoyez le lien créé à la personne en message privé. Elle choisit elle-même son mot de passe. Le lien dure 48 heures et ne sert qu'une fois. Créez-le depuis l'adresse réseau de la VM, pas depuis `127.0.0.1`.
+Page **Accès** (administrateurs seulement) : tapez un nom, puis choisissez comment la personne se connectera la première fois.
+
+| Choix | Ce qui se passe |
+| --- | --- |
+| Mot de passe par défaut | Vous le tapez, avec 12 caractères au moins, puis vous le lui donnez avec son nom et l'adresse de la page. Cairn l'oblige à le remplacer dès sa première connexion |
+| Lien d'invitation | Vous le lui envoyez en message privé, et elle choisit elle-même son mot de passe. Il dure 48 heures et ne sert qu'une fois |
+
+Créez l'accès depuis l'adresse réseau de la VM, pas depuis `127.0.0.1` : l'adresse à transmettre sera la bonne. Une personne a oublié son mot de passe ? Créez de nouveau l'accès avec le même nom : ses bots sont conservés.
 
 | Rôle | Droits |
 | --- | --- |
@@ -248,12 +255,14 @@ Si vous ajoutez un fichier, cherchez d'abord son nom dans la [liste EasyPrivacy]
 | `etude.js`, `bilan.js` | Analyse détaillée d'un test, et suivi d'un bot test après test |
 | `rejeu.js`, `scene.js`, `recit.js` | Lecture au ralenti : commandes, dessin des bougies, phrases qui expliquent chaque décision |
 | `direct.js`, `suivi.js` | Page « En direct » : comptes et bots en service, puis un bot vu de près |
+| `comptes-mt5.js` | Ce que « En direct » a de propre à MetaTrader : les comptes démo et réel |
 | `commentaire.js` | Phrase affichée pour chaque décision, commune au ralenti et au direct |
 | `plan.js` | Schéma d'un trade, dessiné d'après les réglages |
 | `conseils.js` | Résumé du bot en français, points à vérifier, commentaire des résultats |
 | `surprise.js` | Code secret |
 | `donnees.js`, `outils.js`, `theme.js` | Petites fonctions communes |
 | `secours.js` | Message affiché quand un fichier de la page n'arrive pas |
+| `accueil.js`, `creation.js`, `journal.js`, `options.js`, `parcours.js`, `comptes-kraken.js` | Pages de Cairn Kraken, qui partage ce dossier. Cairn MT5 ne les affiche pas |
 | `icone.svg`, `photos/` | Icône et photos des menus |
 | `barlow-*.woff2` | Police Barlow, sous licence OFL |
 

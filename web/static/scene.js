@@ -4,6 +4,7 @@
    de lire des dizaines de bougies par seconde. Toutes les bougies d'une même couleur font un seul tracé. */
 
 import {$, nb, txt, typo} from "./outils.js";
+import {aLHeure} from "./donnees.js";
 import {graduations} from "./graphiques.js";
 
 const f = x => +x.toFixed(1);
@@ -27,16 +28,18 @@ function temps(bougies, minutes, l) {
   const mois = d => { const x = new Date(d * 1000); return x.getUTCFullYear() * 12 + x.getUTCMonth(); }, sauts = [1, 2, 3, 6, 12, 24].find(n => n * 2629800 >= place) || 48;
   const rang = pas ? d => Math.floor((d + 259200) / pas) : d => Math.floor(mois(d) / sauts);      // 259200 : les semaines commencent un lundi
   const ecrire = (d, o) => new Date(d * 1000).toLocaleDateString("fr-FR", {...o, timeZone: "UTC"});
-  bougies.forEach((b, k) => {
-    if (!k || rang(b[0]) === rang(bougies[k - 1][0])) return;
-    const memeJour = pas < 86400 && b[0] % 86400 >= pas;
-    t.push([k, memeJour ? new Date(b[0] * 1000).getUTCHours() + " h" : ecrire(b[0], pas ? {day: "numeric", month: "short"} : {month: "short", year: "numeric"})]);
+  const dates = bougies.map(b => aLHeure(b[0]));
+  dates.forEach((d, k) => {
+    if (!k || rang(d) === rang(dates[k - 1])) return;
+    const memeJour = pas < 86400 && d % 86400 >= pas;
+    t.push([k, memeJour ? new Date(d * 1000).getUTCHours() + " h" : ecrire(d, pas ? {day: "numeric", month: "short"} : {month: "short", year: "numeric"})]);
   });
   return t.filter(([k], i) => !i || (k - t[i - 1][0]) * l > 60);
 }
 
-/* c : numéro de chaque colonne d'une bougie ; volets : [{k, nom, seuils}] ; prix : x → texte ; depart : ce qu'on écrit là où le bot commence */
-export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du test"}) {
+/* c : numéro de chaque colonne d'une bougie ; volets : [{k, nom, seuils}] ; prix : x → texte ; depart : ce qu'on écrit là où le bot commence ;
+   haut : hauteur du graphique au plus ; autour : place à laisser au reste de la page dans l'écran */
+export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du test", haut = 430, autour = 420}) {
   zone.innerHTML = `<svg class="plan scene" role="img" tabindex="-1">
     <defs><clipPath id="cadre-scene"><rect x="0" y="0"/></clipPath></defs>
     <g data-s="fond"></g>
@@ -55,7 +58,7 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
     /* Prend la largeur disponible. zoom : cran dans LARGEURS. Renvoie le nombre de bougies affichées. */
     mesurer(zoom) {
       L = Math.max(280, zone.clientWidth); l = LARGEURS[zoom];
-      const petit = L < 560, plan = petit ? 270 : Math.min(430, Math.max(300, innerHeight - 420 - volets.length * VOLET));
+      const petit = L < 560, plan = petit ? 270 : Math.min(haut, Math.max(300, innerHeight - autour - volets.length * VOLET));
       gauche = petit ? 0 : 68; droite = petit ? 68 : 92; bas = plan; H = plan + volets.length * (VOLET + 10) + 24;
       svg.setAttribute("viewBox", `0 0 ${L} ${H}`); svg.setAttribute("width", L); svg.setAttribute("height", H);
       cadre.setAttribute("x", gauche); cadre.setAttribute("width", L - gauche - droite); cadre.setAttribute("height", bas);
@@ -93,12 +96,15 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
       /* Trades fermés encore à l'écran, signaux, puis le trade ou l'ordre en cours */
       const zoneDe = (x1, x2, a, z, classe) => `<rect class="${classe}" x="${f(x1)}" y="${f(Math.min(Y(a), Y(z)))}" width="${f(Math.max(x2 - x1, 3))}" height="${f(Math.abs(Y(a) - Y(z)))}"/>`;
       const triangle = (x, y, sens) => `<path class="m-entree" d="M${f(x)} ${f(y + sens * 4)}l-6.500 ${11 * sens}h13z"/>`;
+      const dernier = b[n - 1][c.cloture];
       let zones = "", marques = "";
       for (const t of v.trades) {
         const x1 = ou(t.entree.t), x2 = ou(t.sortie.t), y = Y(t.sortie.prix), gagne = t.sortie.gain >= 0;
         zones += zoneDe(x1, x2, t.entree.prix, t.entree.objectif, "z-gain passe") + zoneDe(x1, x2, t.entree.prix, t.entree.stop, "z-perte passe");
+        // Le gain s'écrit à droite de la sortie, ou à gauche si le prix du moment y est déjà écrit
+        const yt = y + (gagne === t.entree.sens > 0 ? -7 : 15), place = x2 > X(n - 1) - 60 && Math.abs(yt - Y(dernier)) < 18 ? `x="${f(x2 - 9)}" text-anchor="end"` : `x="${f(Math.min(x2 + 9, fin - 40))}"`;
         marques += `<path class="${gagne ? "t-gagne" : "t-perd"}" d="M${f(x1)} ${f(Y(t.entree.prix))}L${f(x2)} ${f(y)}"/>` + triangle(x1, Y(t.entree.prix), t.entree.sens)
-          + `<circle class="m-sortie${gagne ? "" : " perdu"}" cx="${f(x2)}" cy="${f(y)}" r="5"/><text class="t-note halo fort" x="${f(Math.min(x2 + 9, fin - 40))}" y="${f(y + (gagne === t.entree.sens > 0 ? -7 : 15))}">${txt(t.texte)}</text>`;
+          + `<circle class="m-sortie${gagne ? "" : " perdu"}" cx="${f(x2)}" cy="${f(y)}" r="5"/><text class="t-note halo fort" ${place} y="${f(yt)}">${txt(t.texte)}</text>`;
       }
       const cote = {};       // plusieurs repères sur la même bougie : ils s'éloignent l'un de l'autre
       for (const e of v.signaux) {
@@ -121,7 +127,6 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
         for (let i = e.length - 1, max = bas - 14; i >= 0; i--) { e[i].t = Math.min(e[i].t, max); max = e[i].t - 32; }
         dessus += e.map(x => `<g class="etiquette"><path d="M${fin + 1} ${f(x.y)}l6 ${f(x.t - x.y)}"/><text x="${fin + 10}" y="${f(x.t)}"><tspan class="fort">${x.nom}</tspan><tspan x="${fin + 10}" dy="14">${prix(x.x)}</tspan></text></g>`).join("");
       }
-      const dernier = b[n - 1][c.cloture];
       dessus += `<path class="l-cours" d="M${f(X(n - 1) + l / 2 + 1)} ${f(Y(dernier))}h7"/><text class="t-note halo cours" x="${f(X(n - 1) + l / 2 + 11)}" y="${f(Y(dernier) + 4.5)}">${prix(dernier)}</text>`;
       poser(s.zones, zones); poser(s.marques, marques); poser(s.dessus, typo(dessus));
 

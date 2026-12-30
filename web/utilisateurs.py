@@ -8,8 +8,9 @@ Sur la VM, pour créer ou réparer un compte administrateur :
     python utilisateurs.py supprimer vedis
     python utilisateurs.py liste
 
-Les autres comptes se créent depuis la page « Accès », avec un lien d'invitation :
-la personne choisit elle-même son mot de passe.
+Les autres comptes se créent depuis la page « Accès », avec un mot de passe par défaut
+ou avec un lien d'invitation. Dans les deux cas, la personne choisit elle-même son mot
+de passe avant d'entrer.
 """
 
 import getpass
@@ -53,11 +54,22 @@ def nom_valide(nom):
     return bool(re.fullmatch(r"[a-z0-9_-]{2,30}", nom))
 
 
-def enregistrer(nom, motdepasse, admin):
+def enregistrer(nom, motdepasse, admin, provisoire=False):
+    """provisoire : mot de passe par défaut, que la personne doit remplacer à sa première connexion."""
     with _verrou:
         tous = lire()
         tous[nom] = {"empreinte": generate_password_hash(motdepasse), "admin": admin}
+        if provisoire:
+            tous[nom]["provisoire"] = True
         _ecrire(FICHIER, tous)
+
+
+def creer(nom, motdepasse):
+    """Crée un compte avec un mot de passe par défaut. Si le compte existe déjà, son mot de passe est
+    remplacé, et ses bots sont conservés : c'est aussi le remède à un mot de passe oublié."""
+    with _verrou:
+        _ecrire(INVITATIONS, {j: i for j, i in invitations().items() if i["nom"] != nom})
+    enregistrer(nom, motdepasse, lire().get(nom, {}).get("admin", False), provisoire=True)
 
 
 def supprimer(nom):

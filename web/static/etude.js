@@ -176,7 +176,7 @@ const groupes = (noms, tableau) => noms.map(([, long], i) => ({long: long.toLowe
 function moments(t) {
   const s = t.stats;
   return bloc("Selon le jour d'entrée", "", graphe("jours"))
-    + bloc(`Selon l'heure d'entrée, ${kraken() ? lexique("utc", "heure universelle") : "heure du serveur"}`, phraseCreneaux(groupes(nomsHeures, s.heures), "créneau"), graphe("heures"))
+    + bloc(`Selon l'heure d'entrée, ${kraken() ? "à Paris" : "heure du serveur"}`, phraseCreneaux(groupes(nomsHeures, s.heures), "créneau"), graphe("heures"))
     + `<p class="note bleue">Ne réglez pas le bot sur un seul bon créneau. Avec 24 heures et ${kraken() ? 7 : 5} jours, il y en a toujours un qui brille par hasard. Cherchez plutôt un groupe d'heures voisines, et confirmez-le sur une autre période.</p>`;
 }
 function reponseMoments(t) {

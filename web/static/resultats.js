@@ -2,12 +2,13 @@
    Deux onglets d'un test ont leur propre fichier : « Rejouer » dans rejeu.js, « Analyse » dans etude.js. */
 
 import {$, $$, api, bandeau, decimales, duree, esc, euros, fenetre, heure, icone, jour, lexique, nb, pluriel, signe, txt, typo} from "./outils.js";
-import {A, actif, aMoi, bot, ecarts, enCours, ETATS, facteurDe, facteurTexte, kraken, nomTest, reperes, testsDe, unite, valeur, verification} from "./donnees.js";
+import {A, actif, aMoi, bot, ecarts, enCours, ETATS, facteurDe, facteurTexte, kraken, libelle, memesReglages, nomTest, reperes, testsDe, unite, valeur, LIEN_BOTS, verification} from "./donnees.js";
 import {analyseEntiere, GRAPHES, pageAnalyse, parcours, SORTIES} from "./etude.js";
 import {bilan, tracerMarches} from "./bilan.js";
 import {commentaire, sansTrade, suites} from "./conseils.js";
 import {dessinTrade, tracerCapital, tracerColonnes, tracerComparaison} from "./graphiques.js";
 import {enteteBot} from "./editeur.js";
+import {ASSEZ} from "./parcours.js";
 import {monterRejeu, pageRejeu} from "./rejeu.js";
 
 const periode = c => `${jour(c.du)} au ${jour(c.au)}`;
@@ -33,18 +34,34 @@ const COLONNES = `<th class="n" scope="col">Résultat</th><th class="n" scope="c
 export function pageTests(b) {
   const ts = testsDe(b.id), lots = [...new Set(ts.map(t => t.lot))];
   if (!lots.length) return enteteBot(b, "tests") + `<div class="feuille vide"><h2>Aucun test pour l'instant</h2><p>Un test rejoue ce bot sur les prix passés, bougie après bougie, sans argent réel.</p>${aMoi(b) ? `<button class="b p" data-a="tester" data-id="${b.id}">${icone("tester")}Tester ce bot</button>` : ""}<a href="#/guide/tester">Bien choisir son test</a></div>`;
-  return enteteBot(b, "tests") + `<div class="pile bilans">${bilan(b)}</div><h2 class="tous-tests">Tous les tests</h2><p class="intro">Chaque lancement a sa feuille. Ouvrez un test pour le rejouer, l'analyser et voir ses trades. <a href="#/guide/lire">Comment lire ces chiffres ?</a></p>`
-    + lots.map(l => lancement(b, ts.filter(t => t.lot === l).reverse())).join("");
+  // Des stratégies viennent d'être comparées : leur classement passe devant, c'est lui qu'on attend
+  const feuilles = lots.map(l => lancement(b, ts.filter(t => t.lot === l).reverse())), dabord = ts[0].config.strategies ? feuilles.shift() : "";
+  return enteteBot(b, "tests") + dabord + `<div class="pile bilans">${bilan(b)}</div>` + (feuilles.length ? `<h2 class="tous-tests">${dabord ? "Les autres tests" : "Tous les tests"}</h2><p class="intro">Chaque lancement a sa feuille. Ouvrez un test pour le rejouer, l'analyser et voir ses trades. <a href="#/guide/lire">Comment lire ces chiffres ?</a></p>${feuilles.join("")}` : "");
+}
+
+/* Plusieurs stratégies essayées d'un coup : la mieux placée en tête, et un bouton pour la garder */
+function classement(b, tous) {
+  const l = tous.filter(t => t.role === "reglage"), v = t => verification(t)?.resume, atteints = t => reperes(t).filter(x => x.ok).length, gagne = r => r?.net > 0;
+  l.sort((x, y) => !!y.resume - !!x.resume || (x.resume ? atteints(y) - atteints(x) || y.resume.net_pct - x.resume.net_pct : 0));
+  const deux = l.filter(t => gagne(t.resume) && gagne(v(t))), noms = deux.map(t => `« ${libelle("setup", t.params.setup)} »`), n = Math.max(0, ...deux.map(t => t.resume.trades + v(t).trades));
+  const hasard = n < ASSEZ ? `Mais en ${pluriel(n, "trade")} seulement : c'est trop peu pour conclure.` : `C'est un bon début, pas une preuve : la meilleure de ${l.length} est souvent aussi la plus chanceuse.`;
+  const phrase = tous.some(enCours) ? "Chaque stratégie passe deux tests : l'un pour la juger, l'autre sur les derniers 30 % de la période, gardés de côté. Vous pouvez fermer la page."
+    : deux.length === 1 ? `${noms[0]} gagne sur les deux périodes. ${hasard}` : deux.length ? `${noms.slice(0, -1).join(", ")} et ${noms[deux.length - 1]} gagnent sur les deux périodes. ${hasard}`
+    : l.some(t => gagne(t.resume) || gagne(v(t))) ? "Aucune ne gagne sur les deux périodes. Un gain sur une seule des deux est souvent dû au hasard." : "Aucune ne gagne, une fois les frais payés. Un rythme plus lent laisse moins de frais ; une autre crypto peut aussi changer le résultat.";
+  const choix = t => memesReglages(t.params, b.params) ? `<span class="badge">Celle du bot</span>` : aMoi(b) && t.resume ? `<button class="b fin" data-a="reprendre" data-id="${t.id}">Garder</button>` : "";
+  return `<p class="intro">${txt(phrase)}${!deux.length && !tous.some(enCours) ? ` <a href="#/nouveau">Essayer d'autres choix</a>` : ""}</p>
+    <div class="scroll"><table class="classement"><thead><tr><th scope="col">Stratégie</th>${COLONNES}<th class="n" scope="col">Vérification</th><th class="n" scope="col">Repères</th><th scope="col"><span class="cache">Choix</span></th></tr></thead><tbody>${l.map(t => { const x = verification(t), r = t.resume, c = (nom, val, classe = "") => `<td class="n ${classe}" data-l="${nom}">${val}</td>`; return `<tr><td><a href="#/test/${t.id}">${txt(libelle("setup", t.params.setup))}</a></td>${r ? c("Résultat", `${signe(r.net_pct, 2, true)} %`, couleur(r.net_pct)) + c("Trades", r.trades) + c("Facteur", facteurTexte(r), "sec") + c("Baisse max.", `${nb(r.baisse, 2, true)} %`, "sec") : `<td colspan="4">${etatTest(t)}</td>`}
+      ${c("Vérification", x?.resume ? `<a href="#/test/${x.id}">${signe(x.resume.net_pct, 2, true)} %</a>` : x ? etatTest(x) : "non faite", couleur(x?.resume?.net_pct))}${c("Repères", r ? pastilles(t) : "")}<td class="n choix">${choix(t)}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 
 function lancement(b, tous) {
-  const n = tous.filter(enCours).length, lot = tous[0].lot, c = tous[0].config, deux = tous.some(t => t.config.varie2), un = !deux && tous.some(t => t.config.varie);
+  const n = tous.filter(enCours).length, lot = tous[0].lot, c = tous[0].config, deux = tous.some(t => t.config.varie2), un = !deux && tous.some(t => t.config.varie), quand = `${jour(tous[0].cree)}, ${heure(tous[0].cree)}`;
   const lignes = tous.filter(t => !t.config.varie2);     // les combinaisons de deux réglages vont dans la grille
   if (un) lignes.sort((x, y) => (x.role === "variante") - (y.role === "variante") || (x.role === "variante" ? x.params[c2(tous)] - y.params[c2(tous)] : 0));
-  return `<section class="feuille lancement"><div class="tete-lot"><div><h2>${jour(tous[0].cree)}, ${heure(tous[0].cree)}</h2><p class="petit doux">${conditions(c)}</p></div>
+  return `<section class="feuille lancement"><div class="tete-lot"><div><h2>${c.strategies ? "Stratégies comparées" : quand}</h2><p class="petit doux">${c.strategies ? `${quand}, ` : ""}${conditions(c)}</p></div>
     <div class="rang pousse">${n ? `<span class="rang serre petit"><span class="tourne"></span>${tous.length - n} sur ${tous.length} terminés</span>` : ""}${!aMoi(b) ? "" : n ? `<button class="b fin" data-a="annuler" data-id="${lot}">Annuler</button>` : `<button class="b lien fin" data-a="effacer" data-id="${lot}">${icone("effacer")}Supprimer</button>`}</div></div>
     ${un ? colonnesVariantes(tous) : ""}${deux ? grille(tous) : ""}
-    <div class="scroll"><table class="cliquable"><thead><tr><th scope="col">Test</th><th class="periode" scope="col">Période</th>${COLONNES}<th class="n" scope="col">Repères</th></tr></thead><tbody>${lignes.map(t => `<tr><td><a href="#/test/${t.id}">${esc(nomTest(t))}</a></td><td class="periode">${periode(t.config)}</td>${cellules(t)}</tr>`).join("")}</tbody></table></div></section>`;
+    ${c.strategies ? classement(b, tous) + "</section>" : `<div class="scroll"><table class="cliquable"><thead><tr><th scope="col">Test</th><th class="periode" scope="col">Période</th>${COLONNES}<th class="n" scope="col">Repères</th></tr></thead><tbody>${lignes.map(t => `<tr><td><a href="#/test/${t.id}">${esc(nomTest(t))}</a></td><td class="periode">${periode(t.config)}</td>${cellules(t)}</tr>`).join("")}</tbody></table></div></section>`}`;
 }
 const c2 = tous => tous.find(t => t.config.varie).config.varie;
 
@@ -210,7 +227,7 @@ function nomsUniques(ts) {
 export function pageComparer() {
   const finis = A.etat.tests.filter(t => t.resume && t.role !== "verification"), l = finis.filter(t => montrerTout || t.role === "reglage");
   const tete = bandeau("comparer", "Comparer", "Tous les bots côte à côte. Cochez jusqu'à quatre tests pour superposer leurs courbes ; un titre de colonne trie le tableau.");
-  if (!finis.length) return tete + `<div class="feuille vide"><h2>Rien à comparer pour l'instant</h2><p>Vos tests terminés apparaîtront ici, tous bots confondus.</p><a class="b p" href="#/">Voir les bots</a></div>`;
+  if (!finis.length) return tete + `<div class="feuille vide"><h2>Rien à comparer pour l'instant</h2><p>Vos tests terminés apparaîtront ici, tous bots confondus.</p><a class="b p" href="${LIEN_BOTS()}">Voir les bots</a></div>`;
   const cle = {cree: t => t.cree, net: t => t.resume.net_pct, trades: t => t.resume.trades, facteur: t => facteurDe(t.resume), baisse: t => t.resume.baisse, reperes: t => reperes(t).filter(x => x.ok).length, verif: t => verification(t)?.resume?.net_pct ?? -Infinity}[tri.k];
   l.sort((a, b) => (cle(a) < cle(b) ? -1 : cle(a) > cle(b) ? 1 : 0) * tri.s || b.resume.net_pct - a.resume.net_pct);
   // À la première visite, les premiers du tableau sont déjà superposés

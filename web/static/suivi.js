@@ -2,12 +2,13 @@
    Le serveur donne ce que le robot écrit chaque seconde ; la page le relit toutes les 1,5 secondes.
    Mêmes dessins et mêmes phrases que le rejeu d'un test : scene.js et commentaire.js. */
 
-import {$, $$, ajuster, api, duree, esc, icone, jour, lireDate, memoire, montant, nb, pluriel, signe, txt, typo} from "./outils.js";
-import {A, bot, completer, libelle, testActuel} from "./donnees.js";
+import {$, $$, ajuster, anciennete, api, couleur, esc, heuresEntre, icone, jour, memoire, montant, nb, pluriel, signe, txt, typo} from "./outils.js";
+import {A, aLHeure, bot, completer, kraken, libelle, testActuel} from "./donnees.js";
+import {ASSEZ, NIVEAUX, pierres} from "./parcours.js";
 import {bulle, cacher} from "./graphiques.js";
 import {creerScene, LARGEURS} from "./scene.js";
 import {court, creerCommentaire, dontGagnants, heureDe, long, marquant, signaux, suivreLeBot, volets} from "./commentaire.js";
-import {boutons, couleur, duAu, etatCompte, etatService, marcheFerme, NOMS, voyant} from "./direct.js";
+import {boutons, duAu, etatService, gestesTrade, ici as version, quelArgent} from "./direct.js";
 import {refus} from "./recit.js";
 import {enClair} from "./conseils.js";
 
@@ -18,8 +19,8 @@ const GARDEES = 1500;          // bougies gardées par la page
 
 export function pageSuivi(s) {
   const p = completer(s.params), zoom = (r, nom, ic) => `<button type="button" class="b carre fin" data-r="${r}" aria-label="${nom}" title="${nom}">${icone(ic)}</button>`;
-  return `<div data-suivi="${esc(s.id)}"><a class="retour" href="#/direct">${icone("retour")}En direct</a>
-  <div class="tete"><div><h1>${esc(s.nom)}</h1><p class="doux">${esc(s.symbole)}, bougies de ${txt(libelle("periode", p.periode))}, compte ${NOMS[s.compte].toLowerCase()} ${s.numero}</p></div><div class="rang" data-z="actions"></div></div>
+  return `<div data-suivi="${esc(s.id)}"><a class="retour" href="${version().RETOUR[0]}">${icone("retour")}${version().RETOUR[1]}</a>
+  <div class="tete"><div><h1>${esc(s.nom)}${quelArgent(s)}</h1><p class="doux">${esc(s.symbole)}, bougies de ${txt(libelle("periode", p.periode))}, ${version().ou(s, true)}</p></div><div class="rang" data-z="actions"></div></div>
   <div data-z="avis"></div>
   <div class="rejeu direct">
     <section class="feuille jeu" aria-label="Le marché et le bot en ce moment">
@@ -33,8 +34,9 @@ export function pageSuivi(s) {
       <section class="feuille gestes"><h3>Ses derniers gestes</h3><ol data-z="gestes"></ol></section></aside>
   </div>
   <section class="bilan-direct"><h2>Depuis sa mise en service</h2><dl class="cartouche" data-z="bilan"></dl><p class="petit doux" data-z="rythme"></p></section>
+  <div data-z="compare"></div>
   <section class="decisions" data-z="decisions"></section>
-  <details class="feuille reglages-service"><summary>Ses réglages en direct</summary><div><p class="doux">Copiés à la mise en service, ${duAu({...s, fini: null}).replace("depuis ", "")}. Modifier le bot ensuite ne change rien ici : arrêtez-le, puis remettez-le en service.</p><dl class="definitions">${enClair(p, A.atelier.depot).map(([t, x]) => `<div><dt>${txt(t)}</dt><dd>${txt(x)}</dd></div>`).join("")}</dl>${bot(s.bot) ? `<a class="b" href="#/bot/${s.bot}">Ouvrir le bot</a>` : ""}</div></details></div>`;
+  <details class="feuille reglages-service"><summary>Ses réglages en direct</summary><div><p class="doux">Copiés à la mise en service, ${duAu({...s, fini: null}).replace("depuis ", "")}. Modifier le bot ensuite ne change rien ici : arrêtez-le, puis remettez-le en service.</p><dl class="definitions">${enClair(p, s.capital ?? A.atelier.depot).map(([t, x]) => `<div><dt>${txt(t)}</dt><dd>${txt(x)}</dd></div>`).join("")}</dl>${bot(s.bot) ? `<a class="b" href="#/bot/${s.bot}">Ouvrir le bot</a>` : ""}</div></details></div>`;
 }
 
 let minuterie;
@@ -73,7 +75,7 @@ export function monterSuivi(zone) {
       c = Object.fromEntries(d.colonnes.map((k, i) => [k, i])); p = completer(d.params);
       prix = x => nb(x, d.chiffres, true); argent = (x, dec, fixe) => montant(x, d.devise, dec, fixe);
       com = creerCommentaire({p, c, prix, argent});
-      scene = creerScene(z.toile, {c, minutes: d.minutes, volets: volets(c, p), prix, depart: "Mise en service"});
+      scene = creerScene(z.toile, {c, minutes: d.minutes, volets: volets(c, p), prix, depart: "Mise en service", haut: 540, autour: 330});
       visibles = scene.mesurer(zoom);
     }
   }
@@ -81,20 +83,21 @@ export function monterSuivi(zone) {
   /* ---------------- Ce qu'on voit ---------------- */
 
   function montrer() {
-    const compte = s?.connexion, suivi = compte?.etape === "ok" && !s.fini, e = suivi ? s.etat : null;
+    // « panne » : Kraken ne répond pas, mais le bot tourne toujours et son état reste juste
+    const compte = s?.connexion, suivi = ["ok", "panne"].includes(compte?.etape) && !s.fini, e = suivi ? s.etat : null;
     ajuster(z.avis, avis(compte, e));
     if (!s) return;
-    const n = s.total, cours = e?.cours, ici = s.fini ? null : compte?.etat, ferme = suivi ? marcheFerme(ici) : "";
+    const n = s.total, cours = e?.cours, ici = s.fini ? null : compte?.etat, ferme = suivi ? version().marcheFerme(ici) : "";
     const T = cours ? n - 1 + Math.max(.02, Math.min(.98, (ici.heure - cours.d) / s.minutes / 60)) : n;
     const {etats, trades} = suivreLeBot(ev, argent), dernierEtat = etats[etats.length - 1], total = s.bilan;
     ajuster(z.actions, boutons(s));
     z.controle.hidden = !!s.fini;
 
     // En-tête : le moment, le prix, ce que vaut le compte
-    const [ton, mot] = s.fini ? ["", "Arrêté"] : suivi ? (ferme ? ["", "Marché fermé"] : ["vert", "En direct"]) : [etatCompte(compte)[0], etatCompte(compte)[1]];
+    const [ton, mot] = s.fini ? ["", "Arrêté"] : compte.etape === "ok" ? (ferme ? ["", "Marché fermé"] : ["vert", "En direct"]) : version().etatCompte(compte);
     z.date.textContent = typo(ici ? long(ici.heure) : bougies.length ? long(bougies[bougies.length - 1][0]) : "En attente des prix");
-    ajuster(z.sous, `<span class="voyant ${ton}"><i></i>${mot}</span> ${ici ? decalage(ici.horloge) : "heure du courtier"}`);
-    ajuster(z.chiffres, `${cours ? `<div><dt>Prix</dt><dd>${prix(cours.bid)}</dd></div>` : ""}${ici ? `<div><dt>Capital du compte</dt><dd>${esc(montant(ici.capital, ici.devise)).replace("+", "")}</dd></div>` : ""}`);
+    ajuster(z.sous, `<span class="voyant ${ton}"><i></i>${mot}</span> ${version().PHRASES.heure}${ici ? decalage(ici.horloge) : ""}`);
+    ajuster(z.chiffres, `${cours ? `<div><dt>Prix</dt><dd>${prix(cours.bid)}</dd></div>` : ""}${ici ? `<div><dt>${version().PHRASES.capital}</dt><dd>${esc(montant(ici.capital, ici.devise)).replace("+", "")}</dd></div>` : ""}`);
 
     if (scene && bougies.length) {
       const i = base + bougies.length - 1, premier = Math.max(base, i - visibles + 1), vus = bougies.slice(premier - base), visible = x => x.t > premier;
@@ -102,28 +105,29 @@ export function monterSuivi(zone) {
       refaire = false;
       const fermee = [...bougies].reverse().find(b => b[c.situation] !== 11) || bougies[0], plan = dernierEtat.plan;
       const prixDuBot = cours ? (plan?.sens < 0 ? cours.ask : cours.bid) : bougies[bougies.length - 1][c.cloture];
-      ajuster(z.maintenant, enBref(compte, e, ferme) || com.etat({plan, situation: fermee[c.situation], cours: prixDuBot, gain: e?.trade?.gain}) + suite(plan, cours, fermee));
+      ajuster(z.maintenant, enBref(compte, e, ferme) || com.etat({plan, situation: fermee[c.situation], cours: prixDuBot, gain: e?.trade?.gain}) + suite(plan, cours, fermee) + gestesTrade(s, prix));
       ajuster(z.controle, plan && !s.fini ? com.surveille(plan, ((ici?.heure ?? plan.le) - plan.le) / 3600) : com.controle(fermee));
       ajuster(z.gestes, com.gestes(ev, etats, ev.length, T) || `<li class="doux petit">Rien encore. Chaque décision s'écrira ici.</li>`);
       ajuster(z.decisions, com.tableau(ev, etats, {genre, toutes, vide: dernierEtat.plan ? "Son premier signal s'inscrira ici quand l'ordre sera retiré, ou le trade fini." : "Le bot n'a pas encore trouvé de signal. C'est normal s'il vient d'être mis en service."}));
       scene.nommer(`${z.date.textContent}. ${$("h3", z.maintenant)?.textContent || ""}.${cours ? ` Prix : ${prix(cours.bid)}.` : ""}`);
-    } else ajuster(z.maintenant, enBref(compte, e, ferme) || `<h3>${txt(etatService(s, compte)[0])}</h3><p>Le graphique s'affiche dès que les prix du courtier sont chargés.</p>`);
+    } else ajuster(z.maintenant, enBref(compte, e, ferme) || `<h3>${txt(etatService(s, compte)[0])}</h3><p>${version().PHRASES.graphique}</p>`);
     z.etat.textContent = $("h3", z.maintenant)?.textContent || "";
 
     const perdu = !e && s.tient === "trade";     // le journal a vu ce trade s'ouvrir, mais plus personne ne le suit
-    const jours = ((s.fini ? lireDate(s.fini) : new Date()) - lireDate(s.cree)) / 864e5, chiffre = (nom, val, sous, classe = "") => `<div><dt>${nom}</dt><dd class="${classe}">${val}</dd><dd class="sous">${sous}</dd></div>`;
-    ajuster(z.bilan, chiffre("Résultat", total.trades ? esc(argentSur(total.gain)) : "Aucun trade fini", total.trades ? "trades finis, frais du courtier compris" : "le premier s'affichera ici", couleur(total.gain))
+    const chiffre = (nom, val, sous, classe = "") => `<div><dt>${nom}</dt><dd class="${classe}">${val}</dd><dd class="sous">${sous}</dd></div>`;
+    ajuster(z.bilan, chiffre("Résultat", total.trades ? esc(argentSur(total.gain)) : "Aucun trade fini", total.trades ? `trades finis, ${version().PHRASES.frais}` : "le premier s'affichera ici", couleur(total.gain))
       + chiffre("Trade en cours", e?.trade ? esc(argentSur(e.trade.gain)) : perdu ? "Ouvert" : "Aucun", e?.trade ? "au prix du moment" : perdu ? "sa valeur n'est plus suivie" : "", e?.trade ? couleur(e.trade.gain) : "")
-      + chiffre("Trades finis", total.trades, total.trades ? dontGagnants(total) : "") + chiffre("En service", jours < 1 ? duree(Math.max(0, jours * 24)) : pluriel(Math.floor(jours), "jour"), duAu(s)));
-    ajuster(z.rythme, rythme());
+      + chiffre("Trades finis", total.trades, total.trades ? dontGagnants(total) : "") + chiffre("En service", anciennete(heuresEntre(s.cree, s.fini)), duAu(s)));
+    if (kraken()) ajuster(z.compare, comparaison());
+    else ajuster(z.rythme, rythme());
   }
   const argentSur = x => montant(x, s.devise, 2, true);
 
   /* Un bandeau quand quelque chose empêche le bot d'agir */
   function avis(compte, e) {
     if (panne) return `<p class="note rouge">${esc(panne)}</p>`;
-    if (s.fini) return `<p class="note bleue">Ce bot est arrêté, ${duAu(s)}. Voici ce qu'il a fait.</p>${s.tient === "trade" ? `<p class="note"><b>Un trade était encore ouvert.</b> Le compte ${s.numero} n'était plus joignable : ce trade y garde son stop et son objectif, sans que Cairn le suive.</p>` : ""}`;
-    if (compte.etape !== "ok") { const [ton, titre, texte] = etatCompte(compte); return `<div class="note ${ton === "rouge" ? "rouge" : ""}"><b>${titre}.</b> ${txt(texte)} <a href="#/direct">Voir le compte</a></div>`; }
+    if (s.fini) { const reste = version().resteOuvert(s); return `<p class="note bleue">Ce bot est arrêté, ${duAu(s)}. Voici ce qu'il a fait.</p>${reste ? `<p class="note">${reste}</p>` : ""}`; }
+    if (!["ok", "lancement"].includes(compte.etape)) { const [ton, titre, texte] = version().etatCompte(compte); return `<div class="note ${ton === "rouge" ? "rouge" : ""}"><b>${titre}.</b> ${txt(texte)}${version().LIEN}</div>`; }
     if (e?.statut === "refuse") return `<p class="note rouge"><b>Le robot refuse ce bot.</b> ${esc(e.raison)}</p>`;
     if (e?.refus) return `<p class="note"><b>Dernière demande refusée.</b> ${txt(refus(e.refus))}. Le bot réessaie tout seul.</p>`;
     return "";
@@ -131,10 +135,14 @@ export function monterSuivi(zone) {
 
   /* Ce qui passe avant le récit habituel : bot arrêté, pas suivi, ou sans prix */
   function enBref(compte, e, ferme) {
-    if (s.fini) return `<h3>Arrêté</h3><p>${s.bilan.trades ? `${pluriel(s.bilan.trades, "trade")}, ${dontGagnants(s.bilan)}. Total : <b class="${couleur(s.bilan.gain)}">${esc(argentSur(s.bilan.gain))}</b>.` : "Il n'a pris aucun trade."}</p>`;
-    if (compte.etape !== "ok") return `<h3>Il n'est plus suivi</h3><p>La page montre la dernière situation connue. Les stops et les objectifs déjà placés restent actifs chez le courtier.</p>`;
-    if (!e) return `<h3>Le robot le prend en charge</h3><p>Quelques secondes suffisent.</p>`;
-    if (e.statut !== "actif") return `<h3>${txt(etatService(s, compte)[0])}</h3><p>${e.statut === "attente" ? "MetaTrader télécharge l'historique du symbole. La première fois, cela peut prendre quelques minutes." : ""}</p>`;
+    if (s.fini) {
+      const n = s.bilan.trades, ouvert = s.tient === "trade";
+      return `<h3>Arrêté</h3><p>${n ? `${pluriel(n, "trade")}, ${dontGagnants(s.bilan)}. Total : <b class="${couleur(s.bilan.gain)}">${esc(argentSur(s.bilan.gain))}</b>.${ouvert ? " Le dernier est resté ouvert." : ""}` : ouvert ? "Son seul trade est resté ouvert." : "Il n'a pris aucun trade."}</p>`;
+    }
+    if (compte.etape === "lancement") return `<h3>${version().PHRASES.arrive}</h3><p>Quelques secondes suffisent.</p>`;
+    if (!["ok", "panne"].includes(compte.etape)) return `<h3>Il n'est plus suivi</h3><p>La page montre la dernière situation connue. ${version().sansSuivi(s)}</p>`;
+    if (!e) return `<h3>${version().PHRASES.arrive}</h3><p>Quelques secondes suffisent.</p>`;
+    if (e.statut !== "actif") return `<h3>${txt(etatService(s, compte)[0])}</h3><p>${e.statut === "attente" ? version().PHRASES.attente : ""}</p>`;
     if (["fin", "fermer"].includes(s.consigne) && !e.trade) return `<h3>Il s'arrête</h3><p>Il n'a plus de trade ouvert.</p>`;
     if (ferme && !e.trade && !e.ordre) return `<h3>Marché sans doute fermé</h3><p>${ferme} Le bot reprendra avec les prix.</p>`;
     return "";
@@ -143,7 +151,7 @@ export function monterSuivi(zone) {
   /* Prochain rendez-vous : le bot ne décide qu'à la fermeture d'une bougie */
   function suite(plan, cours, fermee) {
     if (s.consigne === "fin" && plan) return `<p>Il s'arrêtera quand ce trade sera fini.</p>`;
-    if (plan || !cours || ![0, 16].includes(fermee[c.situation]) || s.consigne !== "marche") return "";
+    if (plan || !cours || ![0, 1, 2, 16].includes(fermee[c.situation]) || s.consigne !== "marche") return "";
     return `<p>Prochain contrôle à ${heureDe(cours.d + s.minutes * 60)}.</p>`;
   }
 
@@ -153,6 +161,23 @@ export function monterSuivi(zone) {
     if (!t?.resume.trades) return "";
     const jours = (Date.parse(t.config.au) - Date.parse(t.config.du)) / 864e5 / t.resume.trades;
     return `Pendant son test, il finissait ${jours > 1.5 ? `un trade tous les ${nb(jours, 0)} jours` : `${nb(1 / jours, 0) === "1" ? "un trade" : `${nb(1 / jours, 0)} trades`} par jour`} environ, avec ${nb(t.resume.reussite, 0)} % de gagnants, pour ${signe(t.resume.net_pct, 1)} % du ${jour(t.config.du)} au ${jour(t.config.au)}. Attendez plusieurs dizaines de trades avant de comparer. <a href="#/test/${t.id}">Revoir ce test</a>`;
+  }
+
+  /* Kraken : le même bot, avec les mêmes réglages, à chaque étape de son chemin */
+  function comparaison() {
+    const t = testActuel({id: s.bot}, s.params), l = {}, n = s.bilan.trades;
+    const duService = x => ({lien: "#/direct/" + x.id, jours: heuresEntre(x.cree, x.fini) / 24, trades: x.bilan.trades, gagnants: x.bilan.gagnants, total: x.bilan.gain / x.capital * 100, baisse: x.bilan.baisse});
+    if (t) l.backtest = {lien: "#/test/" + t.id, jours: (Date.parse(t.config.au) - Date.parse(t.config.du)) / 864e5, trades: t.resume.trades, gagnants: t.resume.trades * t.resume.reussite / 100, total: t.resume.net_pct, baisse: t.resume.baisse};
+    if (s.pareil) l[s.pareil.compte] = duService(s.pareil);
+    l[s.compte] = duService(s);
+    const cles = Object.keys(NIVEAUX).filter(k => l[k]);
+    if (cles.length < 2) return "";
+    const ligne = (nom, valeur, ton) => `<tr><th scope="row">${nom}</th>${cles.map(k => { const x = l[k], v = valeur(x); return `<td class="n ${k === s.compte ? "ici" : ""} ${v !== null && ton ? couleur(+ton(x).toFixed(2)) : ""}">${v ?? `<span class="doux">pas encore</span>`}</td>`; }).join("")}</tr>`;
+    const siTrades = f => x => x.trades ? f(x) : null;
+    return `<section class="compare"><h2>Fait-il comme prévu ?</h2><p class="intro">${n < ASSEZ ? `Avec ${pluriel(n, "trade fini", "trades finis")}, un écart avec le test peut encore venir du hasard. Les résultats sont en % du capital.` : `Avec ${n} trades finis, la comparaison commence à vouloir dire quelque chose. Regardez surtout le résultat moyen d'un trade et la part de gagnants. Les résultats sont en % du capital.`}</p>
+      <div class="feuille dedans"><div class="scroll"><table><thead><tr><th scope="col"><span class="cache">Mesure</span></th>${cles.map(k => `<th class="n ${k} ${k === s.compte ? "ici" : ""}" scope="col">${pierres(NIVEAUX[k].n)}${k === s.compte ? NIVEAUX[k].nom : `<a href="${l[k].lien}">${NIVEAUX[k].nom}</a>`}</th>`).join("")}</tr></thead><tbody>
+      ${ligne("Durée", x => x.jours > 700 ? nb(x.jours / 365.25, 1) + " ans" : x.jours > 60 ? nb(x.jours / 30.44, 0) + " mois" : anciennete(x.jours * 24))}${ligne("Trades finis", x => nb(x.trades))}${ligne("Trades par mois", x => x.trades && x.jours > 3 ? nb(x.trades / x.jours * 30.44, 1) : null)}
+      ${ligne("Trades gagnants", siTrades(x => nb(x.gagnants / x.trades * 100, 0) + " %"))}${ligne("Résultat moyen d'un trade", siTrades(x => signe(x.total / x.trades, 2) + " %"), x => x.total / (x.trades || 1))}${ligne("Résultat en tout", siTrades(x => signe(x.total, 1) + " %"), x => x.total)}${ligne("Plus forte baisse", siTrades(x => nb(x.baisse, 1) + " %"))}</tbody></table></div></div></section>`;
   }
 
   /* ---------------- Boutons, souris et taille ---------------- */
@@ -172,8 +197,8 @@ export function monterSuivi(zone) {
   relire();
 }
 
-/* « heure du courtier, 1 h de plus qu'ici ». Les bougies et les horaires du bot suivent l'heure du courtier. */
+/* « , 1 h de plus qu'ici ». Les bougies et les horaires du bot suivent l'heure du courtier, ou celle de Paris sur Kraken. */
 function decalage(horloge) {
-  const ici = Date.now() / 1000 - new Date().getTimezoneOffset() * 60, h = Math.round((horloge - ici) / 1800) / 2;
-  return "heure du courtier" + (h && Math.abs(h) <= 14 ? `, ${nb(Math.abs(h), 1)} h de ${h > 0 ? "plus" : "moins"} qu'ici` : "");
+  const ici = Date.now() / 1000 - new Date().getTimezoneOffset() * 60, h = Math.round((aLHeure(horloge) - ici) / 1800) / 2;
+  return h && Math.abs(h) <= 14 ? `, ${nb(Math.abs(h), 1)} h de ${h > 0 ? "plus" : "moins"} qu'ici` : "";
 }

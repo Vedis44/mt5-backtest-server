@@ -3,7 +3,7 @@
    Rien n'est relancé ici : tout se lit dans les tests déjà faits. */
 
 import {esc, heure, icone, jour, nb, pluriel, signe, txt} from "./outils.js";
-import {A, aMoi, dernierTest, ecarts, facteurTexte, kraken, libelle, reperes, testsDe, valeur, versDirect} from "./donnees.js";
+import {A, aBlanc, aMoi, dernierTest, ecarts, facteurTexte, kraken, libelle, reperes, testsDe, valeur, versDirect} from "./donnees.js";
 import {tracerColonnes} from "./graphiques.js";
 
 const couleur = x => x > 0 ? "plus" : x < 0 ? "moins" : "";
@@ -47,7 +47,7 @@ function ou(b, ref) {
   // Un bot qui perd : comprendre d'abord pourquoi, avant de le tester plus longtemps
   const suivant = l[0].ok && r.net < 0 && l.find(x => x.id === "facteur") || l.find(x => !x.ok);
   const phrase = !l[0].ok ? "Ses réglages ont changé depuis : les chiffres ci-dessous décrivent encore les anciens."
-    : n === l.length ? `Tous les contrôles sont passés. C'est bon signe, pas une garantie : le passé ne se répète jamais à l'identique.${A.etat.direct ? " Regardez-le maintenant agir sur un compte démo." : ""}`
+    : n === l.length ? `Tous les contrôles sont passés. C'est bon signe, pas une garantie : le passé ne se répète jamais à l'identique.${A.etat.direct ? ` Regardez-le maintenant agir ${aBlanc()}.` : ""}`
     : r.net > 0 ? `Il gagne ${nb(r.net_pct, 1)} % sur sa période de réglage. ${l.length - n > 1 ? `Il reste ${l.length - n} contrôles` : "Il reste un contrôle"} avant de s'y fier.`
     : `Il perd ${nb(-r.net_pct, 1)} % sur sa période de réglage. Cherchez d'abord pourquoi avant de le pousser plus loin.`;
   const [action, valeurAction, libelle] = suivant ? suivant.action || [] : A.etat.direct ? versDirect(b) : [];
@@ -64,7 +64,7 @@ function historique(b) {
   const vus = new Set(), l = [];
   for (const t of [...testsDe(b.id)].reverse()) {
     if (t.role !== "reglage" || !t.resume || vus.has(t.lot)) continue;      // le premier test d'un lancement porte sur le marché du bot
-    vus.add(t.lot);
+    vus.add(t.lot);                          // et sur la stratégie qu'il avait alors
     const avant = l[l.length - 1]?.t, d = avant ? ecarts(avant.params, t.params) : [], pareil = !avant || ["du", "au", "depot", "levier", "modele", "fin"].every(k => t.config[k] === avant.config[k]);
     if (!avant || d.length || !pareil) l.push({t, avant, d, pareil});
   }

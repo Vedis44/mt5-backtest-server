@@ -3,7 +3,7 @@
    Mise en forme : **gras**, [[mot|libellé]], et un paragraphe par ligne. */
 
 /* ---------------- Lexique ----------------
-   identifiant : [terme, définition] */
+   identifiant : [terme, définition], ou [terme, {mt5: définition, kraken: définition}] quand elle change d'une version à l'autre */
 
 export const LEXIQUE = {
   achat: ["Achat", "Parier sur la hausse : le bot achète, puis revend plus cher s'il a raison. On dit aussi « position longue »."],
@@ -14,6 +14,7 @@ export const LEXIQUE = {
   bot: ["Bot", "Programme qui suit une règle de trading à la lettre, sans hésiter ni se fatiguer. Il n'est jamais meilleur que la règle qu'on lui donne."],
   bougie: ["Bougie", "Résumé du prix pendant une durée : ouverture, clôture, plus haut et plus bas. Le corps relie l'ouverture à la clôture, les traits fins, ou mèches, montrent les extrêmes. Ici, une bougie creuse monte et une bougie pleine baisse."],
   cassure: ["Cassure", "Moment où le prix clôture de l'autre côté d'un niveau qui l'arrêtait. S'il revient aussitôt, on parle de fausse cassure."],
+  cle: ["Clé Kraken", "Deux textes créés dans les réglages de Kraken, qui permettent à un programme d'agir sur le compte, dans la limite des droits cochés. En anglais : API key."],
   cloture: ["Clôture", "Dernier prix d'une bougie. Le bot décide seulement sur des bougies fermées : une bougie en cours peut encore changer."],
   comptant: ["Comptant", "Acheter réellement la cryptomonnaie avec l'argent qu'on a, sans emprunt. On ne peut donc gagner que si le prix monte. En anglais : spot."],
   cote: ["Vérification", "Dernière partie de la période, gardée de côté. Le bot y passe un second test avec les mêmes réglages. S'il y gagne aussi, sa stratégie a plus de chances de tenir."],
@@ -47,14 +48,15 @@ export const LEXIQUE = {
   position: ["Position", "Ce que le bot détient sur le marché entre l'entrée et la sortie. Ici, une seule à la fois."],
   ratio: ["Rapport gain-risque", "Distance de l'objectif divisée par distance du stop. À 2, le bot vise un gain deux fois plus grand que sa perte."],
   rebond: ["Rebond", "Le prix touche un niveau ou une moyenne, puis repart dans l'autre sens."],
-  reel: ["Compte réel", "Compte ouvert chez un courtier avec votre argent. Chaque gain et chaque perte comptent pour de vrai."],
+  reel: ["Compte réel", {mt5: "Compte ouvert chez un courtier avec votre argent. Chaque gain et chaque perte comptent pour de vrai.", kraken: "Votre compte Kraken, avec votre argent. Chaque gain et chaque perte comptent pour de vrai."}],
   repli: ["Repli", "Petit retour en arrière dans un mouvement qui continue. Entrer sur un repli donne un meilleur prix que courir après la hausse."],
   reussite: ["Trades gagnants", "Part des trades qui finissent en gain. Seul, ce chiffre ne dit rien : avec un objectif trois fois plus loin que le stop, 30 % suffisent."],
   risque: ["Risque par trade", "Argent perdu si le stop est touché, en pourcentage du solde."],
   rsi: ["RSI", "Indicateur de 0 à 100 qui mesure la vitesse du mouvement. Sous 30, le prix a baissé vite ; au-dessus de 70, il a monté vite."],
   saut: ["Saut de prix", "Le prix passe d'un coup à un autre, sans rien entre les deux, par exemple après un week-end. Le stop est alors exécuté au premier prix disponible, parfois bien plus loin que prévu."],
   serie: ["Pertes de suite", "Même un bon bot enchaîne parfois dix pertes. Le risque par trade doit être choisi en pensant à ces séries."],
-  service: ["En service", "Un bot en service agit en ce moment sur un compte MetaTrader, avec les réglages qu'il avait à sa mise en service."],
+  service: ["En service", {mt5: "Un bot en service agit en ce moment sur un compte MetaTrader, avec les réglages qu'il avait à sa mise en service.", kraken: "Un bot en service agit en ce moment, aux prix de Kraken, avec les réglages qu'il avait à sa mise en service."}],
+  simulation: ["Simulation", "Le bot agit aux prix du moment, avec de l'argent fictif. Aucun ordre ne part chez Kraken : Cairn calcule ce qu'il aurait donné, frais compris. C'est l'équivalent d'un compte démo."],
   solde: ["Solde et capital", "Le solde ne compte que les trades fermés. Le capital ajoute le gain ou la perte du trade en cours."],
   spread: ["Écart achat-vente", "Différence entre le prix d'achat et le prix de vente. Chaque trade commence donc avec une petite perte. En anglais : spread."],
   stop: ["Stop", "Ordre qui ferme le trade quand le prix va trop loin dans le mauvais sens. Il fixe la perte prévue. En anglais : stop loss."],
@@ -64,27 +66,33 @@ export const LEXIQUE = {
   tendance: ["Tendance", "Direction générale du marché. Ici, elle est à la hausse quand la moyenne rapide est au-dessus de la lente."],
   testreel: ["Prix réels", "Mode de test où MetaTrader rejoue chaque prix enregistré par le courtier. Plus lent, il vérifie un bot déjà prometteur."],
   trade: ["Trade", "Un aller-retour complet : une entrée, puis une sortie."],
-  utc: ["Heure universelle", "Heure de référence, la même partout. Paris a une heure d'avance en hiver et deux en été. Son sigle est UTC."],
   variante: ["Variante", "Copie du bot avec un seul réglage changé, testée sur la même période pour comparer."],
   vente: ["Vente", "Parier sur la baisse : le bot vend d'abord, puis rachète moins cher s'il a raison. On dit aussi « position courte »."],
   volume: ["Volume", "Activité du marché pendant une bougie. Un signal accompagné d'un fort volume est suivi par plus de monde."],
+  webhook: ["Webhook", "Adresse donnée par Discord pour un salon précis. Un programme qui la connaît peut y écrire, et rien d'autre."],
   zone: ["Offre et demande", "Zone de prix d'où est parti un fort mouvement. La stratégie suppose que le prix y réagira encore. En anglais : supply and demand."],
 };
 /* Mots réservés à une seule version, MT5 ou Kraken */
-export const SEULEMENT = {mt5: ["courtier", "demo", "forex", "levier", "lot", "marge", "pip", "reel", "service", "spread", "symbole", "testreel", "vente"], kraken: ["comptant", "maker", "utc"]};
+export const SEULEMENT = {mt5: ["courtier", "demo", "forex", "levier", "lot", "marge", "pip", "spread", "symbole", "testreel", "vente"], kraken: ["cle", "comptant", "maker", "simulation", "webhook"]};
 
 /* ---------------- Pages du guide ----------------
-   Chaque page : titre, puis des blocs. {t: titre, p: paragraphes, figure: nom du dessin, liste: [[titre, texte]]} */
+   Chaque page : titre, puis des blocs. {t: titre, p: paragraphes, figure: nom du dessin, liste: [[titre, texte]], niveaux: tableau des trois étapes}
+   Une question écrite {kraken: "..."} ne s'affiche que dans cette version. */
 
 export const GUIDE = {
   demarrer: {
-    n: "Comment ça marche", titre: "De l'idée au résultat, en quatre temps",
+    n: "Comment ça marche", titre: {mt5: "De l'idée au résultat, en quatre temps", kraken: "De l'idée à l'argent réel, une étape à la fois"},
     blocs: [
-      {p: ["Cairn fabrique des [[bot|bots]] de trading et les essaie sur les prix passés. Vous ne programmez rien : vous choisissez une stratégie, vous la réglez, et Cairn fait le reste."]},
+      {p: {mt5: ["Cairn fabrique des [[bot|bots]] de trading et les essaie sur les prix passés. Vous ne programmez rien : vous choisissez une stratégie, vous la réglez, et Cairn fait le reste."],
+           kraken: ["Cairn fabrique des [[bot|bots]] de trading. Vous ne programmez rien : vous répondez à quatre questions, et Cairn règle le reste. Voici ce que vous faites, dans l'ordre."]}},
       {parcours: 1},
       {pour: "mt5", t: "Puis le direct", p: ["Un bot bien testé peut ensuite agir aux prix du moment, sur un [[demo|compte démo]] : l'argent y est fictif, le marché est le vrai. La page « Suivre en direct » de ce guide explique comment."]},
+      {t: "Quels prix, et quel argent ?", p: {mt5: ["Ces deux questions suffisent à distinguer les trois façons de faire tourner un bot."], kraken: ["Ces deux questions suffisent à distinguer les trois étapes d'un bot."]},
+       niveaux: {mt5: [["", "Backtest", "Démo", "Réel"], ["Les prix", "Passés", "Du moment", "Du moment"], ["L'argent", "Aucun", "Fictif", "Le vôtre"], ["Où", "Dans MetaTrader, hors ligne", "Un compte démo", "Votre compte, chez un courtier"], ["Combien de temps", "Quelques minutes", "Des semaines", "Tant que vous le voulez"], ["À quoi ça sert", "Régler le bot", "Vérifier qu'il fait comme prévu", "Gagner ou perdre, pour de vrai"]],
+                 kraken: [["", "Backtest", "Simulation", "Réel"], ["Les prix", "Passés", "Du moment", "Du moment"], ["L'argent", "Aucun", "Fictif", "Le vôtre"], ["Kraken reçoit", "Rien", "Rien", "De vrais ordres"], ["Combien de temps", "Quelques minutes", "Des semaines", "Tant que vous le voulez"], ["À quoi ça sert", "Régler le bot", "Vérifier qu'il fait comme prévu", "Gagner ou perdre, pour de vrai"]]}},
+      {pour: "kraken", p: ["Ailleurs, la simulation s'appelle aussi « compte démo ». Un bot passe d'une étape à la suivante avec les mêmes réglages. Si vous les changez, il repart du backtest : sinon, vous ne sauriez plus ce que vous avez vérifié."]},
       {t: "Ce que Cairn ne fait pas", p: {mt5: ["Il n'engage pas d'argent réel tout seul. Le compte réel reste fermé tant que son numéro n'a pas été autorisé sur la VM.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."],
-                                          kraken: ["Il n'achète et ne vend rien pour de vrai. Aucun compte réel n'est relié, aucun euro n'est engagé.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."]}},
+                                          kraken: ["Il n'engage pas d'argent réel tout seul. Le compte réel reste fermé tant que son propriétaire ne l'a pas ouvert, et chaque somme se confirme à part.", "Il ne prédit pas l'avenir non plus. Un bon résultat sur le passé montre que la règle a fonctionné, pas qu'elle fonctionnera encore."]}},
       {t: "Pourquoi ce nom", p: ["Un cairn est un tas de pierres qui marque le chemin en montagne. Ici, chaque contrôle est une pierre : assez de trades, un gain qui dépasse nettement les pertes, une baisse supportable, une vérification réussie. Une seule ne prouve rien. Ensemble, elles montrent le chemin."]},
       {t: "Votre travail est gardé", p: ["Les réglages s'enregistrent tout seuls. Les tests tournent sur le serveur : vous pouvez fermer la page et revenir plus tard.", "Chacun voit les bots des autres, mais ne modifie que les siens. Pour partir du bot de quelqu'un, dupliquez-le."]},
     ],
@@ -92,11 +100,16 @@ export const GUIDE = {
   creer: {
     n: "Créer un bot", titre: "Créer un bot, étape par étape",
     blocs: [
-      {p: ["Un bot répond toujours aux mêmes questions. Cairn vous les pose dans l'ordre, et le schéma à droite suit chacun de vos choix."]},
+      {pour: "kraken", p: ["Quatre questions suffisent pour commencer. Chacune a déjà une réponse : vous pouvez créer un bot sans rien changer."],
+       liste: [["Quelle crypto ?", "Celle que le bot achètera, puis revendra. Il n'en suit qu'une."], ["À quel rythme ?", "La durée des [[bougie|bougies]] qu'il lit. Un bot calme prend peu de trades et paie peu de frais. Un bot rapide en prend beaucoup, et les frais mangent vite ses gains."], ["Quelle stratégie ?", "La règle qui décide d'acheter. Si vous n'avez pas de préférence, laissez « Comparer les cinq » : Cairn les essaie toutes sur les mêmes prix."], ["Combien d'argent ?", "La somme que vous lui confieriez vraiment, et la part qu'il accepte de perdre sur un trade."]]},
+      {pour: "kraken", t: "Lire le classement des stratégies", p: ["Chaque stratégie passe deux tests : un sur la période de réglage, un sur la [[cote|période gardée de côté]]. Une stratégie ne mérite la suite que si elle gagne dans les deux, avec assez de trades. « Garder » la donne à votre bot.", "Il arrive souvent que toutes perdent. C'est un résultat utile : il évite de perdre du vrai argent. Essayez un rythme plus calme ou une autre crypto."]},
+      {pour: "kraken", t: "Régler plus finement", p: ["Ouvrez ensuite les réglages du bot. Cairn y pose ces questions dans l'ordre, et le schéma à droite suit chacun de vos choix."]},
+      {pour: "mt5", p: ["Un bot répond toujours aux mêmes questions. Cairn vous les pose dans l'ordre, et le schéma à droite suit chacun de vos choix."]},
       {etapes: 1},
       {t: "Lire le schéma d'un trade", p: ["Les prix du schéma sont inventés : ils montrent la règle, pas un résultat. Les numéros suivent les étapes de la stratégie.", "La zone verte va de l'entrée à l'objectif, la rouge de l'entrée au stop. Quand vous touchez un réglage, la partie concernée passe en orange."], figure: "plan"},
       {t: "Lire une bougie", p: ["Tout part de là. Une [[bougie|bougie]] résume le prix pendant une durée fixe : 1 heure, 4 heures, 1 jour. Le bot attend qu'elle soit fermée pour décider."], figure: "bougie"},
-      {t: "Par où commencer", p: ["Prenez le modèle « Tendance et repli » tel quel et testez-le. Changez ensuite **un seul réglage à la fois** : sinon, vous ne saurez pas lequel a changé le résultat."]},
+      {t: "Par où commencer", p: {mt5: ["Prenez le modèle « Tendance et repli » tel quel et testez-le. Changez ensuite **un seul réglage à la fois** : sinon, vous ne saurez pas lequel a changé le résultat."],
+                                  kraken: ["Comparez d'abord les stratégies, et gardez celle qui s'en sort le mieux. Changez ensuite **un seul réglage à la fois** : sinon, vous ne saurez pas lequel a changé le résultat."]}},
     ],
   },
   tester: {
@@ -136,17 +149,47 @@ export const GUIDE = {
     ],
   },
   direct: {
-    pour: "mt5", n: "Suivre en direct", titre: "Voir un bot agir aux prix du moment",
+    n: {mt5: "Suivre en direct", kraken: "La simulation"}, titre: {mt5: "Voir un bot agir aux prix du moment", kraken: "Regarder un bot agir, sans risquer d'argent"},
     blocs: [
-      {p: ["Un test rejoue le passé. En direct, le bot agit maintenant, sur un compte MetaTrader, sans connaître la suite. C'est la dernière étape avant de se faire une opinion."]},
-      {t: "Trois comptes, dans l'ordre", liste: [["Backtest", "Des années de prix passés en quelques minutes. C'est là qu'on règle un bot."], ["[[demo|Démo]]", "Les prix du moment, avec de l'argent fictif. On y vérifie que le bot garde le même comportement que pendant son test : mêmes entrées, même rythme, mêmes pertes."], ["[[reel|Réel]]", "Les prix du moment, avec du vrai argent. Ce compte est fermé au départ. Il s'ouvre par une commande sur la VM, avec le numéro du compte à autoriser."]]},
-      {t: "Relier un compte", p: ["Chaque compte a son propre MetaTrader sur la VM. On s'y connecte une seule fois, dans MetaTrader : Cairn ne voit jamais le mot de passe. La page « En direct » guide un administrateur étape par étape.", "Une fois le compte relié, les bots n'agissent que sur celui-là. Si MetaTrader passe sur un autre compte, ils s'arrêtent d'eux-mêmes."]},
-      {t: "Mettre un bot en service", p: ["Seul un bot testé avec ses réglages actuels peut être mis en service. Ses réglages sont copiés à ce moment-là : vous pouvez ensuite le modifier sans toucher à ce qui tourne.", "Plusieurs bots peuvent agir en même temps, chacun avec ses propres trades. Le risque et les limites de perte se calculent sur le compte entier : une grosse perte de l'un peut donc arrêter les autres."]},
-      {t: "Lire la page d'un bot", liste: [["Le graphique", "Les mêmes signes que dans « Rejouer » : point, croix, triangle et rond. La dernière bougie bouge encore. Le bot attend qu'elle se ferme pour décider."], ["L'heure", "Celle du courtier, souvent une heure de plus qu'à Paris. Les horaires réglés dans le bot suivent cette heure-là."], ["Les décisions", "Chaque signal, pris ou laissé de côté, avec sa raison."], ["Le rythme attendu", "Sous le graphique, Cairn rappelle à quelle fréquence le bot prenait un trade pendant son test. Plusieurs jours sans rien sont souvent normaux."]]},
-      {t: "Arrêter un bot", liste: [["Mettre en pause", "Plus aucune nouvelle entrée. Un ordre en attente est retiré. Un trade ouvert continue avec son stop et son objectif."], ["Arrêter après le trade en cours", "Même chose, puis le bot quitte le service."], ["Arrêter tout de suite", "Le trade est fermé au prix du moment."], ["Tout fermer", "Tous les bots du compte ferment leurs trades et s'arrêtent. Toute personne qui a un accès peut le faire."]]},
-      {t: "Si quelque chose s'arrête", liste: [["La page", "Rien ne change : le bot agit sur le serveur, pas dans votre navigateur."], ["MetaTrader", "Cairn le rouvre, et chaque bot reprend où il en était."], ["La VM ou la connexion", "Le bot ne décide plus rien. Les stops et les objectifs déjà placés restent actifs chez le courtier. La VM doit donc rester allumée du dimanche soir au vendredi soir."]]},
-      {t: "Pourquoi le direct s'écarte un peu du test", p: ["L'écart du courtier change d'un instant à l'autre, et un ordre met un moment à partir. Le prix obtenu n'est donc jamais exactement celui du test. Comparez le rythme et les pourcentages sur plusieurs dizaines de trades, pas trade par trade.", "Un retrait d'argent ressemble à une perte pour les limites du bot. Après un retrait, arrêtez vos bots, puis remettez-les en service."]},
-      {t: "Sur votre téléphone", p: ["L'application MetaTrader 5 affiche aussi le compte. Connectez-vous-y avec le mot de passe investisseur : il permet de regarder, pas de trader."]},
+      {p: {mt5: ["Un test rejoue le passé. En direct, le bot agit maintenant, sur un compte MetaTrader, sans connaître la suite. C'est la dernière étape avant de se faire une opinion."],
+           kraken: ["Un test rejoue le passé. En simulation, le bot agit maintenant, aux prix de Kraken, sans connaître la suite. Son argent est fictif, et aucun compte Kraken n'est nécessaire."]}},
+      {pour: "kraken", t: "Mettre un bot en simulation", p: ["Le bouton apparaît dès que le bot a un test avec ses réglages actuels. Vous ne choisissez que la somme : mettez celle que vous lui confieriez en réel, sinon son résultat ne vous dira rien d'utile.", "Ses réglages sont copiés à ce moment-là : vous pouvez ensuite modifier le bot sans toucher à ce qui tourne. Dix bots au plus agissent en même temps, chacun avec son propre argent."]},
+      {pour: "kraken", t: "Attendre assez longtemps", p: ["Comptez 30 trades finis, ou trois mois pour un bot qui en prend peu. Avant, un bon bot peut perdre et un mauvais bot gagner, par hasard. L'accueil montre où en est chacun.", "Sur la page du bot, « Fait-il comme prévu ? » place sa simulation à côté de son test. Cherchez la même part de gagnants et le même résultat moyen. Un écart qui dure veut dire que le test était trop optimiste."]},
+      {pour: "mt5", t: "Trois comptes, dans l'ordre", liste: [["Backtest", "Des années de prix passés en quelques minutes. C'est là qu'on règle un bot."], ["[[demo|Démo]]", "Les prix du moment, avec de l'argent fictif. On y vérifie que le bot garde le même comportement que pendant son test : mêmes entrées, même rythme, mêmes pertes."], ["[[reel|Réel]]", "Les prix du moment, avec du vrai argent. Ce compte est fermé au départ. Il s'ouvre par une commande sur la VM, avec le numéro du compte à autoriser."]]},
+      {pour: "mt5", t: "Relier un compte", p: ["Chaque compte a son propre MetaTrader sur la VM. On s'y connecte une seule fois, dans MetaTrader : Cairn ne voit jamais le mot de passe. La page « En direct » guide un administrateur étape par étape.", "Une fois le compte relié, les bots n'agissent que sur celui-là. Si MetaTrader passe sur un autre compte, ils s'arrêtent d'eux-mêmes."]},
+      {pour: "mt5", t: "Mettre un bot en service", p: ["Seul un bot testé avec ses réglages actuels peut être mis en service. Ses réglages sont copiés à ce moment-là : vous pouvez ensuite le modifier sans toucher à ce qui tourne.", "Plusieurs bots peuvent agir en même temps, chacun avec ses propres trades. Le risque et les limites de perte se calculent sur le compte entier : une grosse perte de l'un peut donc arrêter les autres."]},
+      {pour: "kraken", t: "Comment la simulation compte les trades", p: ["Kraken ne reçoit rien. Cairn garde l'ordre, puis suit les échanges réels minute par minute. Un achat en attente est exécuté quand un échange passe sous son prix. Un stop part dès que son prix est touché, avec les frais d'un ordre immédiat et un peu de [[glissement|glissement]].", "La simulation reste un peu optimiste : en réel, d'autres ordres attendent au même prix que le vôtre et passent avant lui."]},
+      {t: "Lire la page d'un bot", liste: [["Le graphique", "Les mêmes signes que dans « Rejouer » : point, croix, triangle et rond. La dernière bougie bouge encore. Le bot attend qu'elle se ferme pour décider."], ["L'heure", {mt5: "Celle du courtier, souvent une heure de plus qu'à Paris. Les horaires réglés dans le bot suivent cette heure-là.", kraken: "Celle de Paris, comme partout dans Cairn : horaires du bot, journal et alertes. Kraken compte en heure universelle : une bougie d'un jour commence donc à 1 h du matin en hiver, à 2 h en été."}], ["Les décisions", "Chaque signal, pris ou laissé de côté, avec sa raison."], ["Le rythme attendu", "Sous le graphique, Cairn rappelle à quelle fréquence le bot prenait un trade pendant son test. Plusieurs jours sans rien sont souvent normaux."]]},
+      {pour: "kraken", t: "Agir sur un trade en cours", p: ["Le bot s'en occupe seul. Deux boutons vous laissent la main, sans l'arrêter."], liste: [["Vendre maintenant", "Le trade se termine au prix du moment. Le bot continue, et attend le signal suivant."], ["Protéger ce trade", "Le [[stop|stop]] remonte au prix qui rembourse l'achat et les frais. C'est possible dès que le prix l'a dépassé. Sauf chute brutale, ce trade ne peut alors plus perdre."]]},
+      {pour: "kraken", t: "Le stop et l'objectif", p: ["Pour une même crypto, Kraken ne laisse attendre qu'un ordre de vente à la fois. C'est le stop qui attend. Quand le prix a fait 90 % du chemin vers l'objectif, la vente à l'objectif prend sa place. S'il redescend sous 75 % du chemin, le stop revient. La simulation fait exactement pareil."]},
+      {t: "Arrêter un bot", liste: [["Mettre en pause", "Plus aucune nouvelle entrée. Un ordre en attente est retiré. Un trade ouvert continue avec son stop et son objectif."], ["Arrêter après le trade en cours", "Même chose, puis le bot quitte le service."], ["Arrêter tout de suite", "Le trade est fermé au prix du moment."], [{mt5: "Tout fermer", kraken: "Tout vendre et arrêter"}, {mt5: "Tous les bots du compte ferment leurs trades et s'arrêtent. Toute personne qui a un accès peut le faire.", kraken: "Sur l'accueil. Tous les bots en simulation, ou tous ceux du compte réel, vendent et s'arrêtent. Toute personne qui a un accès peut le faire."}]]},
+      {pour: "kraken", t: "Si quelque chose s'arrête", liste: [["La page", "Rien ne change : le bot agit sur le serveur, pas dans votre navigateur."], ["Kraken ne répond plus", "Le bot réessaie toutes les 20 secondes. Au retour, il relit les échanges manqués et met ses ordres à jour."], ["Le serveur", "Le bot ne décide plus rien. Au redémarrage, il relit les échanges manqués : un stop touché pendant la coupure est bien compté. Les signaux passés, eux, sont perdus. Kraken ne ferme jamais : le serveur doit donc rester allumé jour et nuit."]]},
+      {pour: "mt5", t: "Si quelque chose s'arrête", liste: [["La page", "Rien ne change : le bot agit sur le serveur, pas dans votre navigateur."], ["MetaTrader", "Cairn le rouvre, et chaque bot reprend où il en était."], ["La VM ou la connexion", "Le bot ne décide plus rien. Les stops et les objectifs déjà placés restent actifs chez le courtier. La VM doit donc rester allumée du dimanche soir au vendredi soir."]]},
+      {pour: "kraken", t: "Pourquoi la simulation s'écarte un peu du test", p: ["Le test achète au premier prix de la bougie. En simulation, un ordre immédiat paie le prix demandé par les vendeurs à cet instant, un peu plus élevé. Comparez le rythme et les pourcentages sur plusieurs dizaines de trades, pas trade par trade."]},
+      {pour: "mt5", t: "Pourquoi le direct s'écarte un peu du test", p: ["L'écart du courtier change d'un instant à l'autre, et un ordre met un moment à partir. Le prix obtenu n'est donc jamais exactement celui du test. Comparez le rythme et les pourcentages sur plusieurs dizaines de trades, pas trade par trade.", "Un retrait d'argent ressemble à une perte pour les limites du bot. Après un retrait, arrêtez vos bots, puis remettez-les en service."]},
+      {pour: "mt5", t: "Sur votre téléphone", p: ["L'application MetaTrader 5 affiche aussi le compte. Connectez-vous-y avec le mot de passe investisseur : il permet de regarder, pas de trader."]},
+    ],
+  },
+  reel: {
+    pour: "kraken", n: "L'argent réel", titre: "Passer à l'argent réel, en gardant la main",
+    blocs: [
+      {p: ["C'est la dernière étape, et rien n'y oblige. Un bon test et une bonne simulation ne garantissent rien : n'engagez que ce que vous pouvez perdre en entier."]},
+      {t: "Qui peut faire quoi", liste: [["Un administrateur", "Il désigne la personne à qui appartient le compte Kraken. Il ne voit jamais sa clé."], ["Le propriétaire du compte", "Lui seul peut ouvrir le compte réel, choisir les sommes et y mettre un bot."], ["Les autres", "Ils voient ce que font les bots, et peuvent tout arrêter en cas d'urgence."]]},
+      {t: "Ouvrir le compte réel", p: ["Dans « Réglages », « Compte réel », quatre étapes guident son propriétaire. Elles se font une seule fois."],
+       liste: [["Créer une clé sur Kraken", "Une [[cle|clé]] permet à Cairn d'acheter et de vendre à votre place. Cochez les cinq droits demandés, jamais celui de retirer de l'argent : Cairn refuse une telle clé."], ["La coller dans Cairn", "Elle est gardée sur le serveur. La page ne la remontrera jamais, à personne."], ["Fixer la somme", "C'est ce que tous vos bots réunis peuvent utiliser. Le reste de votre compte Kraken n'est pas touché."], ["Fixer la perte qui arrête tout", "Quand vos bots ont perdu cette somme en tout, ils vendent et s'arrêtent. Pour repartir, il faut réarmer la limite vous-même."]]},
+      {t: "Passer un bot en réel", p: ["Le bouton « Passer en réel » est sur la page du bot. Il demande un test et une simulation avec les mêmes réglages.", "Avant de confirmer, Cairn vous montre son test, la longueur de sa simulation, ce qu'elle a donné et votre limite de perte. Vous choisissez la somme, vous cochez la case d'accord, vous tapez votre mot de passe. Sans ces trois gestes, rien ne part."]},
+      {t: "Pendant qu'il agit", liste: [["Son argent", "Il n'engage que la somme confiée, en y ajoutant ses gains et en retirant ses pertes."], ["Vos autres cryptos", "Il ne vend que ce qu'il a acheté lui-même."], ["Sur Kraken", "Ne vendez pas sa crypto et ne retirez pas ses ordres : son trade s'arrêterait là. Pour agir, passez par sa page."], ["Son stop", "Il attend chez Kraken et reste actif même si le serveur s'éteint. Seule exception : tout près de l'objectif, la vente à l'objectif prend sa place, et le bot surveille lui-même la baisse."], ["Une chute brutale", "Un stop vend au premier prix disponible, parfois plus bas que prévu. La perte peut alors dépasser le calcul."]]},
+      {t: "Tout arrêter", p: ["Sur l'accueil, « Tout vendre et arrêter » vend au prix du moment et arrête tous les bots du compte réel. Toute personne qui a un accès peut s'en servir.", "Si la page ne répond plus, connectez-vous à Kraken : retirez les ordres en attente, puis vendez. Votre compte reste toujours le vôtre."]},
+      {t: "En cas de coupure", liste: [["Le serveur s'éteint", "Le stop d'un trade ouvert reste actif chez Kraken. Au retour, le bot reprend là où il en était."], ["Le courant saute pendant qu'un achat attend", "Kraken peut l'exécuter. La crypto reste alors sans stop jusqu'au retour du serveur."], ["La clé a été supprimée sur Kraken", "Le bot ne peut plus rien faire. Un bouton « Abandonner » apparaît : Cairn cesse de le suivre, et c'est à vous de vendre sa crypto sur Kraken."]]},
+      {t: "Fermer le compte réel", p: ["Arrêtez d'abord vos bots, puis fermez le compte au même endroit, dans « Réglages ». Cairn oublie la clé ; vos euros et vos cryptos restent sur Kraken. Supprimez ensuite la clé sur Kraken : elle ne sert plus à rien."]},
+    ],
+  },
+  nouvelles: {
+    pour: "kraken", n: "Rester au courant", titre: "Savoir ce que font vos bots, sans rester devant la page",
+    blocs: [
+      {p: ["Les bots tournent sur le serveur, jour et nuit. Vous pouvez fermer la page et revenir quand vous voulez."]},
+      {liste: [["L'accueil", "Tous vos bots, rangés par étape, avec la prochaine chose utile à faire. Un souci s'y affiche en premier."], ["Le journal", "Chaque trade fini : prix, durée, raison de la vente, frais et résultat. L'argent fictif et l'argent réel ont chacun leur page. « Excel » donne le tout dans un fichier."], ["Les alertes", "Vos bots vous écrivent sur Discord : chaque trade, les soucis, un résumé à 20 h. À vous de choisir."], ["Le serveur", "Dans « Réglages », un administrateur voit si Kraken répond et si le serveur a encore de la place."]]},
+      {t: "Recevoir les alertes sur Discord", p: ["Dans « Réglages », « Alertes », collez l'adresse d'un [[webhook|webhook]]. La page explique où la trouver, puis envoie un message d'essai.", "Ces messages informent, rien de plus : personne ne peut commander un bot depuis Discord. Chaque personne a ses propres alertes."]},
     ],
   },
   pieges: {
@@ -159,6 +202,7 @@ export const GUIDE = {
         ["Ne tester qu'un marché en hausse", "Un bot qui achète gagne presque toujours quand tout monte. Vérifiez une période de baisse."],
         ["Oublier les frais", {mt5: "Un gain moyen de quelques centimes disparaît dès que l'écart du courtier augmente. Confirmez avec les prix réels.", kraken: "Avec 0,40 % à l'achat et jusqu'à 0,80 % à la vente, un petit objectif ne suffit pas. Regardez le total des frais dans le résultat."}],
         ["Changer dix réglages à la fois", "Vous ne saurez pas lequel a compté. Changez-en un, testez, comparez."],
+        ["Se réjouir d'un gain sans le comparer", {mt5: "Un bot qui gagne peu en prenant de gros risques ne vaut pas mieux que de ne rien faire. Regardez toujours la baisse à côté du gain.", kraken: "« Acheter et garder », dans le résultat, dit ce que la crypto a fait toute seule. Si elle a monté davantage, le bot n'a d'intérêt que si sa baisse est bien plus faible."}],
         ["Augmenter le risque pour gagner plus", "Le risque grossit les gains et les pertes. Un bot qui perd avec 0,5 % perdra simplement plus vite avec 3 %."],
         ["Croire une courbe parfaite", "Une courbe sans aucun recul est presque toujours le signe d'un réglage trop ajusté ou d'un test trop court."],
       ]},
@@ -167,13 +211,16 @@ export const GUIDE = {
   questions: {
     n: "Questions fréquentes", titre: "Questions fréquentes",
     blocs: [{questions: [
+      [{mt5: "Quelle est la différence entre backtest, démo et réel ?", kraken: "Quelle est la différence entre backtest, simulation et réel ?"}, {mt5: "Le backtest rejoue les prix passés, en quelques minutes. La démo agit aux prix du moment, avec l'argent fictif d'un compte démo. Le réel agit aux mêmes prix, avec votre argent.", kraken: "Le backtest rejoue les prix passés, en quelques minutes. La simulation agit aux prix du moment, avec de l'argent fictif : c'est l'équivalent d'un compte démo. Le réel agit aux mêmes prix, avec votre argent."}],
       ["Un bon backtest veut-il dire que le bot gagnera ?", "Non. Il dit que la règle a fonctionné sur cette période. C'est une condition nécessaire, pas une garantie."],
       ["Pourquoi mon bot ne prend-il aucun trade ?", "Ouvrez son résultat : la raison y est écrite. Le plus souvent, les filtres sont trop nombreux, le stop maximal est trop serré, ou le capital est trop petit pour la plus petite position autorisée."],
       ["Pourquoi le résultat change-t-il beaucoup avec un tout petit changement ?", "C'est un mauvais signe : le résultat tient à quelques trades. Cherchez des réglages dont les voisins donnent à peu près la même chose."],
       ["Combien de temps dure un test ?", {mt5: "Cela dépend de la période, de la durée des bougies et de la précision. MetaTrader fait un test à la fois, les autres attendent leur tour. Vous pouvez fermer la page.", kraken: "Cela dépend de la période et de la durée des bougies. Cairn fait un test à la fois, les autres attendent leur tour. Vous pouvez fermer la page."}],
       ["Que veut dire « risque » dans le schéma ?", "C'est la distance entre l'entrée et le stop, donc la perte prévue. L'objectif se compte en nombre de fois cette distance."],
       ["Ma stratégie n'est pas dans la liste. Que faire ?", "Essayez d'abord la « Stratégie personnelle », qui réunit sept conditions au choix. Si elle ne suffit pas, décrivez votre règle dans la page Stratégies : elle pourra être ajoutée au robot."],
-      ["Puis-je abîmer quelque chose ?", {mt5: "Non. Un test n'envoie aucun ordre. Seul un bot mis en service agit, sur le compte que vous avez choisi. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests.", kraken: "Non. Aucun ordre réel ne part d'ici. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests."}],
+      ["Puis-je abîmer quelque chose ?", {mt5: "Non. Un test n'envoie aucun ordre. Seul un bot mis en service agit, sur le compte que vous avez choisi. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests.", kraken: "Non. Ni un test ni une simulation n'envoie d'ordre à Kraken. Seul un bot passé en réel engage de l'argent, après votre accord et votre mot de passe. Un réglage impossible est refusé avec une explication. Seule la suppression est définitive : un bot supprimé disparaît avec tous ses tests."}],
+      [{kraken: "Mon ordinateur doit-il rester allumé ?"}, "Non. Les bots tournent sur le serveur : c'est lui qui doit rester allumé jour et nuit, car Kraken ne ferme jamais."],
+      [{kraken: "Puis-je me servir de mon compte Kraken à côté ?"}, "Oui. Un bot n'utilise que la somme que vous lui avez confiée, et ne vend que ce qu'il a acheté. Évitez seulement de vendre sa crypto ou de retirer ses ordres."],
       ["Pourquoi deux tests identiques donnent-ils le même résultat ?", "C'est voulu : mêmes prix, mêmes règles, même résultat. Vous pouvez donc comparer deux réglages sans que le hasard s'en mêle."],
     ]}],
   },

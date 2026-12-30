@@ -1,6 +1,6 @@
 /* Données partagées par les pages, et petites questions qu'on leur pose sans cesse. */
 
-import {nb} from "./outils.js";
+import {nb, pluriel, signe} from "./outils.js";
 
 /* Mémoire de la page : rempli par app.js au démarrage, puis à chaque actualisation */
 export const A = {
@@ -13,9 +13,25 @@ export const A = {
 };
 
 export const kraken = () => A.atelier.id === "kraken";
+
+/* Les bougies de Kraken sont datées en heure universelle, et se lisent ici à l'heure de Paris : une heure de plus en hiver, deux en
+   été. Celles de MT5 portent déjà l'heure du courtier. d : secondes, à montrer ensuite comme de l'heure universelle. */
+const PARIS = new Intl.DateTimeFormat("fr-FR", {timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23"}), decalages = new Map();
+export function aLHeure(d) {
+  if (!kraken()) return d;
+  const h = Math.floor(d / 3600);
+  if (!decalages.has(h)) decalages.set(h, (parseInt(PARIS.format(h * 36e5), 10) - h % 24 + 24) % 24 * 3600);
+  return d + decalages.get(h);
+}
 export const capitalExemple = () => A.atelier.depot;
+/* La liste des bots : c'est l'accueil de Cairn MT5, et une page à part dans Cairn Kraken */
+export const LIEN_BOTS = () => kraken() ? "#/bots" : "#/";
 
 /* ---------------- Réglages ---------------- */
+
+/* « Bitcoin » pour BTC/EUR. Une crypto absente d'ici garde son sigle. */
+const CRYPTOS = {BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", XRP: "XRP"};
+export const nomCrypto = symbole => { const sigle = symbole.split("/")[0]; return CRYPTOS[sigle] || sigle; };
 
 /* Un réglage compte seulement si sa case est cochée et s'il concerne la stratégie choisie */
 export const actif = (f, p) => (!f.si || p[f.si]) && (!f.setup || f.setup.includes(p.setup));
@@ -85,19 +101,29 @@ export function testActuel(b, params = b.params) {
   const l = testsDe(b.id).filter(t => t.etat === "termine" && memesReglages(t.params, params));
   return l.find(t => t.role === "reglage") || l[0];
 }
-/* Le bot est-il en service en ce moment, sur un compte démo ou réel ? A.etat.direct n'existe que dans Cairn MT5. */
-export const enService = id => A.etat.direct?.services.find(s => s.bot === id);
+/* Le bot est-il en service en ce moment ? S'il l'est aussi avec de l'argent réel, c'est ce passage-là qui compte.
+   A.etat.direct n'existe pas si cette installation ne fait que des tests. */
+export function enService(id) {
+  const l = A.etat.direct?.services.filter(s => s.bot === id) || [];
+  return l.find(s => s.compte === "reel") || l[0];
+}
+/* Où essayer un bot sans argent réel */
+export const aBlanc = () => kraken() ? "en simulation" : "sur un compte démo";
 /* Prochain pas d'un bot bien testé, sous la forme attendue par suites(), conseils.js */
-export const versDirect = b => { const s = enService(b.id); return s ? [null, "#/direct/" + s.id, "Le voir agir en direct"] : ["service", b.id, "Mettre en service"]; };
+export const versDirect = b => { const s = enService(b.id); return s ? [null, "#/direct/" + s.id, "Le voir agir en direct"] : ["service", b.id, kraken() ? "Mettre en simulation" : "Mettre en service"]; };
 
-/* Dernier test terminé d'un bot, sur son propre marché, avec ses réglages */
-export const dernierTest = b => testsDe(b.id).find(t => t.etat === "termine" && t.role === "reglage" && t.config.symbole === b.params.symbole);
+/* Dernier test terminé d'un bot, sur son propre marché ; avec sa propre stratégie, si plusieurs ont été comparées */
+export function dernierTest(b) {
+  const l = testsDe(b.id).filter(t => t.etat === "termine" && t.role === "reglage" && t.config.symbole === b.params.symbole);
+  return l.find(t => t.lot === l[0].lot && t.params.setup === b.params.setup) || l[0];
+}
 /* Test du même lancement sur la période gardée de côté, et l'inverse */
-const jumeau = (t, role) => A.etat.tests.find(x => x.lot === t.lot && x.role === role && x.config.symbole === t.config.symbole);
+const jumeau = (t, role) => A.etat.tests.find(x => x.lot === t.lot && x.role === role && x.config.symbole === t.config.symbole && x.params.setup === t.params.setup);
 export const verification = t => t.role === "reglage" ? jumeau(t, "verification") : undefined;
 export const origine = t => t.role === "verification" ? jumeau(t, "reglage") : undefined;
 
 export function nomTest(t) {
+  if (t.config.strategies) return `${libelle("setup", t.params.setup)}, ${t.config.symbole}${t.role === "verification" ? ", période de vérification" : ""}`;
   if (t.role === "verification") return `${t.config.symbole}, période de vérification`;
   if (t.role === "variante") return [t.config.varie, t.config.varie2].filter(Boolean).map(k => `${A.champs[k].l} : ${valeur(k, t.params)}`).join(", ");
   return `${t.config.symbole}, réglages du bot`;
@@ -126,7 +152,7 @@ export function reperes(t) {
   else {
     x.ok = v.resume.net > 0 && facteurDe(v.resume) >= c.facteurVerif;
     x.test = v;
-    x.texte = v.resume.trades ? `${nb(v.resume.net_pct)} % en ${v.resume.trades} trades sur la période gardée de côté.` : "Aucun trade sur la période gardée de côté.";
+    x.texte = v.resume.trades ? `${signe(v.resume.net_pct)} % en ${pluriel(v.resume.trades, "trade")} sur la période gardée de côté.` : "Aucun trade sur la période gardée de côté.";
   }
   return [...liste, x];
 }

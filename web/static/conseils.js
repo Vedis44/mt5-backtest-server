@@ -2,7 +2,7 @@
    Ces textes décrivent et préviennent. Ils ne disent jamais d'engager de l'argent. */
 
 import {euros, jour, lireDate, nb, pluriel, signe} from "./outils.js";
-import {A, achats, apresPertes, equilibre, facteurDe, heuresBougie, kraken, libelle, memesReglages, ordreAttend, origine, pertesPour, reperes, utilise, ventes, verification, versDirect} from "./donnees.js";
+import {A, aBlanc, achats, apresPertes, equilibre, facteurDe, heuresBougie, kraken, libelle, memesReglages, ordreAttend, origine, pertesPour, reperes, utilise, ventes, verification, versDirect} from "./donnees.js";
 
 const liste = l => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " et " + l[l.length - 1];
 const maj = s => s[0].toUpperCase() + s.slice(1);
@@ -32,7 +32,7 @@ export function enClair(p, capital) {
     ["Sortie", `Le stop se place ${derriere}, entre ${nb(p.stopMin)} et ${nb(p.stopMax)} ${unite}. S'il devait être plus loin, le bot renonce. L'objectif est ${nb(p.ratio)} fois plus loin que le stop. ${sorties.join(" ")}`.trim()],
     ["Argent", `Chaque trade risque ${nb(p.risque)} % du solde, soit ${nb(r)} € sur ${nb(capital)} €${kraken() ? ", frais compris" : ""}. ${maj(pluriel(p.maxJour, "entrée"))} par jour au plus, une seule position à la fois.${p.plafond ? " La position ne dépasse jamais le capital." : ""}${p.attente ? ` Après une vente, il attend ${heures(p.attente)}.` : ""}`],
     ["Limites", limites.length ? `Le bot ${liste(limites)}.` : "Aucune limite de perte n'est activée."],
-    ["Horaires", (p.horaire ? `Il entre seulement de ${p.hDebut} h à ${p.hFin} h, ${kraken() ? "heure universelle" : "heure du serveur"}.` : "Il peut entrer à toute heure.") + (p.vendredi ? ` Le vendredi à ${p.vendrediH} h, il ferme tout.` : "")],
+    ["Horaires", (p.horaire ? `Il entre seulement de ${p.hDebut} h à ${p.hFin} h, ${kraken() ? "heure de Paris" : "heure du serveur"}.` : "Il peut entrer à toute heure.") + (p.vendredi ? ` Le vendredi à ${p.vendrediH} h, il ferme tout.` : "")],
   ];
 }
 
@@ -147,7 +147,7 @@ export function suites(t, b) {
     ajouter(r.net > 0 ? "Comparez les deux périodes" : "Méfiez-vous du premier résultat", r.net > 0 ? "Le bot se comporte-t-il de la même façon : nombre de trades, facteur de profit, baisse ?" : "Le bot gagnait peut-être par ajustement au passé. Revenez à des réglages plus simples plutôt que d'en ajouter.", o ? [null, "#/test/" + o.id, "Voir la première période"] : null);
     return l;
   }
-  if (A.etat.direct && memesReglages(t.params, b.params) && reperes(t).every(x => x.ok)) ajouter("Regardez-le agir en direct", "Les quatre repères sont atteints. Sur un compte démo, vous verrez s'il se comporte de la même façon aux prix du moment, avec de l'argent fictif.", versDirect(b));
+  if (A.etat.direct && memesReglages(t.params, b.params) && reperes(t).every(x => x.ok)) ajouter("Regardez-le agir en direct", `Les quatre repères sont atteints. ${maj(aBlanc())}, vous verrez s'il se comporte de la même façon aux prix du moment, avec de l'argent fictif.`, versDirect(b));
   if (r.compteurs.arret_definitif) ajouter("Réduisez le risque par trade", "Le bot a atteint la baisse maximale fixée, et le reste de la période n'a pas été joué. Avec un risque plus petit, il ira au bout.", [null, lien + "/argent", "Régler le risque"]);
   if (r.trades < c.trades) ajouter("Obtenez plus de trades", "Allongez la période, essayez d'autres marchés ou retirez un filtre. Sans cela, le hasard pèse trop.", ["tester", b.id, "Préparer un test plus long"]);
   if (f < 1) ajouter("Cherchez d'où viennent les pertes", "Un sens, une heure ou un jour perd-il plus que les autres ? Trop de stops touchés ? L'analyse le montre.", [null, `#/test/${t.id}/analyse`, "Ouvrir l'analyse"]);

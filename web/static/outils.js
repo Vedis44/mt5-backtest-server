@@ -24,12 +24,21 @@ export const euros = (x, decimales, fixe) => montant(x, "EUR", decimales, fixe);
 /* Décimales utiles d'un prix : assez pour distinguer deux prix de la liste */
 export const decimales = prix => Math.min(8, Math.max(...prix.map(p => (String(p).split(".")[1] || "").length)));
 export const pluriel = (n, mot, pl = mot + "s") => `${nb(n)} ${Math.abs(n) >= 2 ? pl : mot}`;
+/* Une somme d'argent sans signe : le solde d'un compte par exemple */
+export const solde = (x, devise) => `${nb(x, 2, !Number.isInteger(x))} ${esc(monnaie(devise))}`;
+/* Classe de couleur d'un gain ou d'une perte */
+export const couleur = x => x > 0 ? "plus" : x < 0 ? "moins" : "";
 
 export const lireDate = d => new Date(d.replace(" ", "T"));
 export const jour = d => lireDate(d).toLocaleDateString("fr-FR", {day: "numeric", month: "short", year: "numeric"});
 export const heure = d => d.slice(11, 16).replace(":", " h ");
 export const duree = h => h < 1 ? nb(h * 60, 0) + " min" : h < 48 ? nb(h, h < 10 ? 1 : 0) + " h" : nb(h / 24, 1) + " jours";
+/* Heures entre deux dates du serveur, ou jusqu'à maintenant, et ce temps en toutes lettres : « 5 h », « 12 jours » */
+export const heuresEntre = (debut, fin) => Math.max(0, ((fin ? lireDate(fin) : new Date()) - lireDate(debut)) / 36e5);
+export const anciennete = h => h < 24 ? duree(h) : pluriel(Math.floor(h / 24), "jour");
 export const iso = d => d.toISOString().slice(0, 10);
+/* Un moment donné en secondes, à l'heure de cet appareil : « 24 déc., 10 h 05 » */
+export const moment = t => { const d = new Date(t * 1000); return `${d.toLocaleDateString("fr-FR", {day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : {year: "numeric"})})}, ${d.getHours()} h ${String(d.getMinutes()).padStart(2, "0")}`; };
 
 /* ---------------- Textes enrichis ----------------
    **gras** et [[mot|libellé]], qui ouvre la définition du lexique. */
@@ -44,10 +53,16 @@ export const lexique = (mot, libelle) => `<button type="button" class="mot" data
 /* En-tête des menus, sur une photo. menu : bots, direct, comparer, strategies, guide ou acces (voir .bandeau dans style.css) */
 export const bandeau = (menu, titre, texte, boutons = "") => `<header class="bandeau nuit b-${menu}"><div><h1>${titre}</h1><p>${texte}</p></div>${boutons ? `<div class="rang">${boutons}</div>` : ""}</header>`;
 
+/* Point de couleur suivi d'un état. ton : vert, orange, rouge, bleu, ou rien pour gris */
+export const voyant = (ton, texte) => `<p class="voyant ${ton}"><i></i>${texte}</p>`;
+
 /* ---------------- Icônes, dessinées au trait sur 20 × 20 ---------------- */
 
 const TRACES = {
   bots: "M5 3v14M5 6H3v7h4V6H5M12 2v15M12 5h-2v8h4V5h-2M17 6v10",
+  accueil: "M3 9.500 10 3.500l7 6M5 8.500V16.500h10V8.500M8.500 16.500v-4.500h3v4.500", journal: "M4.500 3.500h11v13h-11zM7.500 7h5M7.500 10h5M7.500 13h3",
+  reglages: "M3 6h7M14 6h3M12 4.200v3.600M3 14h3M10 14h7M8 12.200v3.600", bouclier: "M10 3l6 2.200v4.300c0 3.600-2.500 6-6 7.500-3.500-1.500-6-3.900-6-7.500V5.200z", vendre: "M10 4v9M6 9.500l4 4 4-4M4.500 16.500h11",
+  cloche: "M5.500 13.500V9a4.500 4.500 0 0 1 9 0v4.500l1.500 1.500H4zM8.500 17h3", serveur: "M3.500 4h13v5h-13zM3.500 11h13v5h-13zM6.500 6.500h.1M6.500 13.500h.1",
   comparer: "M3 17V4M3 17h14M5.5 13l3.5-4 3 2.500L17 5",
   direct: "M2.5 10h3.300l2.200-5.500 4 11 2.200-5.500h3.300", arret: "M5.500 5.500h9v9h-9z", cadenas: "M5 9.500h10v7H5zM7 9.500V7a3 3 0 0 1 6 0v2.500",
   strategies: "M3 4h6v5H3zM11 11h6v5h-6zM6 9v4.500h5M14 11V6.500H9",
@@ -110,8 +125,8 @@ export function centrer(zone) {
 
 /* ---------------- Serveur et messages ---------------- */
 
-/* Appelée par app.js : que faire quand la connexion a expiré */
-export const session = {perdue: () => {}};
+/* Donné par app.js : que faire quand la connexion a expiré, quand il faut d'abord choisir son mot de passe, et pour redessiner la page */
+export const session = {perdue: () => {}, provisoire: () => {}, redessiner: () => {}};
 
 /* corps : un objet, envoyé en JSON, ou un fichier, envoyé tel quel */
 export async function api(methode, url, corps) {
@@ -125,6 +140,7 @@ export async function api(methode, url, corps) {
   }
   const d = await reponse.json().catch(() => ({}));
   if (reponse.status === 401) session.perdue();
+  if (d.changer) session.provisoire();
   if (!reponse.ok) throw new Error(d.erreur || "Le serveur a refusé la demande.");
   return d;
 }
@@ -146,6 +162,15 @@ export function fenetre(html, classe = "") {
   f.innerHTML = typo(html);
   if (!f.open) f.showModal();
   f.append($("#msg"), $("#bulle"));
+}
+
+/* Question posée avant une action importante. f : le formulaire à envoyer ; plus : ses attributs ; garder : le bouton qui renonce */
+export const confirmer = (f, id, titre, texte, bouton, plus = "", garder = "Annuler") => fenetre(`<form data-f="${f}" data-id="${id}" ${plus}><h2>${titre}</h2>${texte}<p class="note rouge" role="alert" hidden></p><div class="rang">${bouton}<button type="button" class="b" data-a="fermer">${garder}</button></div></form>`);
+/* Après une demande à un bot en service ou à un compte : la page du direct se relit aussitôt */
+export function apresCoup(texte) {
+  if ($("#fenetre").open) $("#fenetre").close();
+  dispatchEvent(new Event("service"));
+  dire(texte);
 }
 
 /* La copie directe est refusée par le navigateur en HTTP : ancienne méthode en secours. */

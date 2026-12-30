@@ -4,14 +4,14 @@
    Un moment, T ou e.t, se compte en bougies : 12 veut dire « la 12e bougie vient de se fermer ». */
 
 import {euros, icone, nb, pluriel, signe, txt} from "./outils.js";
-import {achats, kraken, ventes} from "./donnees.js";
+import {achats, aLHeure, kraken, ventes} from "./donnees.js";
 import {decisions, pause, raconter, surveillance, verifications} from "./recit.js";
 
 export const PEU = 1e-6;          // deux moments plus proches que cela sont le même
-const enUTC = (d, o) => new Date(d * 1000).toLocaleDateString("fr-FR", {...o, timeZone: "UTC"});
-export const heureDe = d => new Date(d * 1000).toISOString().slice(11, 16).replace(":", " h ");
-export const court = d => `${enUTC(d, {day: "numeric", month: "short", year: "2-digit"})}, ${heureDe(d)}`;
-export const long = d => `${enUTC(d, {weekday: "long", day: "numeric", month: "long", year: "numeric"})}, ${heureDe(d)}`;
+const jourDe = (d, o) => new Date(aLHeure(d) * 1000).toLocaleDateString("fr-FR", {...o, timeZone: "UTC"});
+export const heureDe = d => new Date(aLHeure(d) * 1000).toISOString().slice(11, 16).replace(":", " h ");
+export const court = d => `${jourDe(d, {day: "numeric", month: "short", year: "2-digit"})}, ${heureDe(d)}`;
+export const long = d => `${jourDe(d, {weekday: "long", day: "numeric", month: "long", year: "numeric"})}, ${heureDe(d)}`;
 export const dontGagnants = s => !s.gagnants ? "aucun gagnant" : `dont ${s.gagnants} ${s.gagnants > 1 ? "gagnants" : "gagnant"}`;
 /* Les stops qui suivent le prix bougent à chaque bougie : trop nombreux pour s'y arrêter */
 export const marquant = e => !(e.q === "stop" && e.raison === "suiveur");
@@ -66,8 +66,9 @@ export function creerCommentaire({p, c, prix, argent = euros}) {
     const a = part(q.entree), x = part(cours);
     const barre = `<div class="entre-deux" aria-hidden="true"><i class="${x >= a ? "gagne" : "perd"}" style="left:${Math.min(a, x).toFixed(1)}%;width:${q.ouvert ? Math.abs(x - a).toFixed(1) : 0}%"></i><b class="t-entree" style="left:${a.toFixed(1)}%"></b>${q.stop !== q.depart ? `<b class="t-stop" style="left:${part(q.stop).toFixed(1)}%"></b>` : ""}<b class="t-cours" style="left:${x.toFixed(1)}%"></b></div><div class="entre-noms"><span>Stop<br>${prix(q.stop)}</span><span style="left:${Math.max(27, Math.min(70, a)).toFixed(1)}%">Entrée<br>${prix(q.entree)}</span><span>Objectif<br>${prix(q.objectif)}</span></div>`;
     if (!q.ouvert) return `<h3>${q.attend ? `Ordre ${q.sens > 0 ? "d'achat" : "de vente"} en attente` : `${nom} demandé`}</h3><p>${q.attend ? `Il attend que le prix ${q.sens > 0 ? "redescende" : "remonte"} à ${prix(q.entree)}, jusqu'au ${court(q.le + p.expiration * 3600)}.` : "Il part au premier prix disponible."}</p>${barre}`;
-    const total = q.acquis + (gain ?? (kraken() ? q.lots * (cours - q.entree) : R * q.risque * q.lots / q.tout)), fois = `${signe(R, 1)} fois le risque`;
-    return `<h3>${nom} en cours : <span class="${total < 0 ? "moins" : "plus"}">${argent(total, gain === undefined ? 0 : 2)}</span></h3><p>${gain !== undefined ? `Au prix du moment, soit ${fois}` : `Environ, au prix du moment, ${kraken() ? "avant les frais" : `soit ${fois}`}`}. Ouvert le ${court(q.le)}.</p>${barre}`;
+    const total = q.acquis + (gain ?? (kraken() ? q.lots * (cours - q.entree) : R * q.risque * q.lots / q.tout)), avecFrais = kraken() && gain !== undefined;
+    const fois = `${avecFrais ? "frais compris, soit " : "soit "}${signe(avecFrais && q.risque > 0 ? total / q.risque : R, 1)} fois le risque`;       // sur Kraken, les frais pèsent trop pour être oubliés
+    return `<h3>${nom} en cours : <span class="${total < 0 ? "moins" : "plus"}">${argent(total, gain === undefined ? 0 : 2)}</span></h3><p>${gain !== undefined ? `Au prix du moment, ${fois}` : `Environ, au prix du moment, ${kraken() ? "avant les frais" : fois}`}. Ouvert le ${court(q.le)}.</p>${barre}`;
   }
 
   /* Un ordre attend ou un trade est ouvert : ce qui peut y mettre fin */

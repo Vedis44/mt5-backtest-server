@@ -1,30 +1,26 @@
 # mt5-backtest-server
 
-Serveur de backtest MetaTrader 5 piloté par un bot Discord.
+Serveur MetaTrader 5 piloté par **Cairn**, une page web : on y crée des bots de trading, on les teste sur les prix passés, puis on les regarde agir sur un compte démo.
 
-Un backtest consiste à rejouer une stratégie de trading sur l'historique des prix pour voir ce qu'elle aurait donné. Ce dépôt contient tout ce qu'il faut pour lancer ces tests depuis un salon Discord et recevoir les résultats (résumé chiffré, courbe de capital, rapport complet) dans ce même salon.
+Un backtest consiste à rejouer une stratégie de trading sur l'historique des prix, pour voir ce qu'elle aurait donné. Un compte démo suit les prix du moment, avec de l'argent fictif.
 
 > **Périmètre actuel :** MetaTrader 5, backtests, puis bots en direct sur un compte démo. Aucun trading réel : le robot refuse tout compte réel.
 
 ## Architecture
 
 ```
-Salon Discord « bot only »
-        │  /backtest strategie:... symbole:... periode:... du:... au:...
-        ▼
-Bot Discord (Python, service sur la VM)
-        │  génère tester.ini puis lance terminal64.exe /config:tester.ini
-        ▼
-MetaTrader 5 (C:\MT5, mode portable, MetaQuotes-Demo)
-        │  exécute le backtest, écrit le rapport puis se ferme
-        ▼
-Bot Discord → résumé + courbe de capital + rapport dans le salon
+                                   ┌──► C:\MT5        BotModulaire : les tests, un à la fois
+Navigateur ──► page web (web/) ────┤
+                    │              └──► C:\MT5-demo   CairnDirect : les bots en service, sur le compte démo
+          web/donnees/atelier.db
 ```
+
+Un bot Discord devait d'abord lancer les tests. Il reste dans `discord-bot/`, en pause.
 
 ## Infrastructure
 
-- VM `mt5-backtest` sous Windows Server 2025 (évaluation), sur le nœud Proxmox « Lab », réseau isolé.
-- Sauvegarde quotidienne par Proxmox Backup Server.
+- VM `mt5-backtest` (202) sous Windows Server 2025 (évaluation), sur le nœud Proxmox « Lab ».
+- Page web sur le réseau local, à l'adresse `http://192.168.1.200:8080`. À distance, uniquement par WireGuard : ce port n'est jamais ouvert sur la box.
 
 ## Structure du dépôt
 
@@ -33,11 +29,13 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 | `docs/journal.md` | Journal des étapes et des décisions |
 | `docs/installation-vm.md` | Création de la VM Proxmox et installation de Windows Server |
 | `docs/installation-mt5.md` | Installation et réglages de MetaTrader 5 |
-| `docs/exploitation.md` | Démarrage, arrêt, sauvegarde, dépannage |
-| `experts/` | Robots MQL5 (`.mq5`), un dossier par stratégie |
+| `docs/cairn.md` | Cairn : installation, démarrage, mise à jour, dépannage |
+| `docs/strategies/` | Règles exactes de chaque robot |
+| `experts/bot-modulaire/` | Robots de Cairn : `BotModulaire` pour les tests, `CairnDirect` pour le direct |
+| `experts/tendance-repli-ema/` | Premier robot, lancé à la main |
 | `tester/` | Modèles de fichiers `.ini` du testeur |
-| `scripts/` | Scripts PowerShell (backtest, compilation, synchronisation) |
-| `web/` | Cairn, la page web : création, test, rejeu et comparaison des bots |
+| `scripts/` | Scripts PowerShell (installation, mise à jour, compilation, backtest) |
+| `web/` | Cairn, la page web : création, test, rejeu, comparaison et mise en service des bots |
 | `discord-bot/` | Bot Discord en Python (en pause) |
 | `reports/` | Rapports générés (exclus de Git) |
 
@@ -46,7 +44,8 @@ Bot Discord → résumé + courbe de capital + rapport dans le salon
 - Aucun secret dans ce dépôt : le jeton Discord est dans `discord-bot/.env` sur la VM uniquement (modèle : `.env.example`).
 - Le mot de passe du compte démo est saisi uniquement dans MetaTrader. Cairn ne le voit jamais.
 - Import de DLL désactivé dans MetaTrader 5.
-- Seul le rôle Discord autorisé peut lancer des backtests ou déposer des robots.
+- Cairn demande une connexion par personne. Seule l'empreinte des mots de passe est enregistrée, sur la VM.
+- Quand le bot Discord reprendra, seul le rôle autorisé pourra lancer des backtests ou déposer des robots.
 
 ## Installation et utilisation
 

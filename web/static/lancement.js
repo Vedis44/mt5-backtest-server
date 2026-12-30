@@ -20,6 +20,9 @@ const finParDefaut = b => { const a = new Date(); return kraken() ? b.au : iso(n
 const PERIODES = () => kraken() ? [[1, "1 an"], [2, "2 ans"], [4, "4 ans"], [0, "Tout"]] : [[1, "1 an"], [3, "3 ans"], [5, "5 ans"], [10, "10 ans"]];
 const debut = (n, au, b) => n ? dansBornes(reculer(au, n), b) : b.du;
 
+/* Période proposée pour un premier test : n années, ou tout ce qui existe si n vaut 0 */
+export function periodeDe(symbole, n) { const b = bornes(symbole), au = dansBornes(finParDefaut(b), b); return {du: debut(n, au, b), au}; }
+
 /* Jour qui sépare la période de réglage et la période de vérification : même calcul que serveur.py */
 function coupure(du, au) {
   const d = Date.parse(du), jours = Math.round((Date.parse(au) - d) / 864e5);

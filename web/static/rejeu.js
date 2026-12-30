@@ -27,7 +27,7 @@ export function pageRejeu(t, b, rang) {
   const option = (k, nom) => `<label class="case petit"><input type="checkbox" data-option="${k}"><span>${nom}</span></label>`;
   return `<div class="rejeu" data-rejeu="${rang ?? ""}">
     <section class="feuille jeu" aria-label="Le test, bougie par bougie">
-      <div class="horloge"><p><b data-z="date">Chargement du test</b><small class="doux">${esc(t.config.symbole)}, bougies de ${libelle("periode", t.config.periode || t.params.periode)}, heure ${kraken() ? "universelle" : "du serveur"}</small></p>
+      <div class="horloge"><p><b data-z="date">Chargement du test</b><small class="doux">${esc(t.config.symbole)}, bougies de ${libelle("periode", t.config.periode || t.params.periode)}, heure ${kraken() ? "de Paris" : "du serveur"}</small></p>
         <p class="etat-court" data-z="etat" aria-hidden="true"></p>
         <dl><div><dt>Capital</dt><dd data-z="capital"></dd></div><div><dt>Trades</dt><dd data-z="trades"></dd></div></dl>
         <div class="rang serre">${bouton("loin", "Voir plus de bougies", "inconnu", "carre fin")}${bouton("pres", "Voir moins de bougies", "plus", "carre fin")}</div></div>

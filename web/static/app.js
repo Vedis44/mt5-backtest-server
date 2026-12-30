@@ -1,18 +1,23 @@
 /* Point d'entrée : démarrage, navigation, enregistrement et actions des boutons.
    Les pages elles-mêmes sont dans pages.js, editeur.js, lancement.js, resultats.js, rejeu.js, direct.js et suivi.js.
+   Cairn Kraken a en plus accueil.js, creation.js, journal.js et options.js.
 
    Un bouton porte data-a="nom de l'action" : elle est décrite dans ACTIONS.
    Un formulaire porte data-f="nom" : il est traité dans FORMULAIRES. */
 
 import {$, $$, api, centrer, copier, dire, esc, fenetre, icone, memoire, nb, pluriel, remplir, session, signe, txt, typo} from "./outils.js";
-import {A, bot, enCours, testsDe} from "./donnees.js";
+import {A, bot, enCours, kraken, LIEN_BOTS, memesReglages, testsDe} from "./donnees.js";
 import {adapterStop, basculerAvances, basculerExplication, pageEditeur, rafraichir, reglerSens, reglerVue, survoler, vueComplete} from "./editeur.js";
 import {choisirPeriode, formulaireTest, lireTest, suivreTest} from "./lancement.js";
 import {basculerVariantes, choisirMesure, cocher, dessiner, filtrer, ouvrirTrade, pageComparer, pageTest, pageTests, toutMontrer, trier} from "./resultats.js";
-import {chercherBots, chercherMots, choisirSchema, definir, fenetreCompte, fenetreSupprimer, fermerBulle, images, lienInvitation, pageAcces, pageAccueil, pageConnexion, pageGuide, pageInvitation, pageNouveau, pageSetup, pageStrategie, pageStrategies, reglerOrdre, texteIdee} from "./pages.js";
+import {chercherBots, chercherMots, choisirSchema, definir, fenetreCompte, fenetreSupprimer, fermerBulle, images, accesCree, pageAcces, pageAccueil, pageConnexion, pageGuide, pageInvitation, pageNouveau, pageProvisoire, pageSetup, pageStrategie, pageStrategies, reglerOrdre, texteIdee} from "./pages.js";
 import {enClair} from "./conseils.js";
 import {ACTIONS_DIRECT, FORMULAIRES_DIRECT, monterDirect, ouvrirService, pageDirect, suivreService} from "./direct.js";
 import {monterSuivi, pageSuivi} from "./suivi.js";
+import {monterAccueil, pageTableau} from "./accueil.js";
+import {monterJournal, pageJournal} from "./journal.js";
+import {ACTIONS_OPTIONS, FORMULAIRES_OPTIONS, monterOptions, pageOptions, suivreOptions} from "./options.js";
+import {lireCreation, monterCreation, nomGarde, suivreCreation} from "./creation.js";
 import {montrer, simplifier} from "./surprise.js";
 
 const contenu = $("#contenu"), dialogue = $("#fenetre"), bulle = $("#bulle");
@@ -21,11 +26,20 @@ const aller = lien => { if (location.hash === lien) return afficher(); location.
 
 /* ---------------- Barre de navigation ---------------- */
 
-const RUBRIQUES = [["", "Bots", "bots"], ["direct", "En direct", "direct"], ["comparer", "Comparer", "comparer"], ["strategies", "Stratégies", "strategies"], ["guide", "Guide", "guide"], ["acces", "Accès", "acces"]];
-const RUBRIQUE_DE = {direct: "direct", comparer: "comparer", strategies: "strategies", strategie: "strategies", setup: "strategies", guide: "guide", acces: "acces"};
+/* [adresse, nom, icône]. Kraken : ce qui se passe, ce qu'on fabrique, ce qui s'est passé */
+const RUBRIQUES = {
+  mt5: [["", "Bots", "bots"], ["direct", "En direct", "direct"], ["comparer", "Comparer", "comparer"], ["strategies", "Stratégies", "strategies"], ["guide", "Guide", "guide"], ["acces", "Accès", "acces"]],
+  kraken: [["", "Accueil", "accueil"], ["bots", "Bots", "bots"], ["journal", "Journal", "journal"], ["strategies", "Stratégies", "strategies"], ["guide", "Guide", "guide"], ["reglages", "Réglages", "reglages"]],
+};
+/* Rubrique allumée pour chaque page ; les autres pages sont celles d'un bot */
+const RUBRIQUE_DE = {
+  mt5: {direct: "direct", comparer: "comparer", strategies: "strategies", strategie: "strategies", setup: "strategies", guide: "guide", acces: "acces"},
+  kraken: {"": "", direct: "", journal: "journal", strategies: "strategies", strategie: "strategies", setup: "strategies", guide: "guide", reglages: "reglages", acces: "reglages"},
+};
+const rubriqueDe = r => RUBRIQUE_DE[A.atelier.id][r] ?? LIEN_BOTS().slice(2);
 
 function dessinerBarre() {
-  const l = RUBRIQUES.filter(([r]) => r === "acces" ? A.etat.admin : r !== "direct" || A.etat.direct);
+  const l = RUBRIQUES[A.atelier.id].filter(([r]) => r === "acces" ? A.etat.admin : r !== "direct" || A.etat.direct);
   $("#barre").innerHTML = `<div><a class="marque" href="#/"><img src="/static/icone.svg" alt="">${esc(A.atelier.nom)}</a>
     <nav aria-label="Rubriques">${l.map(([r, n]) => `<a href="#/${r}">${n}</a>`).join("")}</nav>
     <div class="outils"><a class="file" id="file" hidden></a><button class="b carre lien" data-a="theme" aria-label="Changer de thème, clair ou sombre" title="Thème clair ou sombre">${icone("theme")}</button><button class="b carre lien" data-a="compte" aria-label="Votre compte" title="Votre compte">${icone("compte")}</button></div></div>`;
@@ -40,7 +54,8 @@ function bandeau() {
   if (l.length) { f.href = `#/bot/${l[l.length - 1].bot}/tests`; f.innerHTML = `<span class="tourne"></span><span><b>${l.length}</b> ${l.length > 1 ? "tests en cours" : "test en cours"}</span>`; }
   const m = {absent: "Le robot n'est pas encore compilé sur le serveur : lancez scripts\\Compiler-Robots.ps1.", ancien: "Le robot a changé depuis sa dernière compilation : lancez scripts\\Compiler-Robots.ps1 sur le serveur."}[A.etat.robot] || A.etat.message;
   const n = A.etat.direct?.perdus, perdus = n ? `${n > 1 ? `${n} bots en service ne sont plus suivis` : "Un bot en service n'est plus suivi"}. <a href="#/direct">Voir pourquoi</a>` : "";
-  $("#alerte").innerHTML = [perdus, m && txt(m)].filter(Boolean).map(x => `<div><p>${typo(x)}</p></div>`).join("");
+  const arret = A.etat.direct?.arret && `La limite de perte du compte réel est atteinte : ses bots ont vendu et se sont arrêtés. <a href="#/reglages/reel">Voir le compte réel</a>`;
+  $("#alerte").innerHTML = [arret, perdus, m && txt(m)].filter(Boolean).map(x => `<div><p>${typo(x)}</p></div>`).join("");
 }
 
 /* ---------------- Affichage d'une page ---------------- */
@@ -56,12 +71,18 @@ async function lirePage() {
   if (rubrique === "test") {
     // Un résultat terminé ne change plus : inutile de le redemander à chaque onglet
     if (!(A.test?.id === id && A.test.resume)) A.test = await api("GET", "/api/tests/" + encodeURIComponent(id)).catch(() => null);
-    return A.test && bot(A.test.bot) ? pageTest(A.test, suite, adresse()[3]) : `<div class="feuille vide"><h1>Ce test n'existe plus</h1><a class="b" href="#/">Revenir aux bots</a></div>`;
+    return A.test && bot(A.test.bot) ? pageTest(A.test, suite, adresse()[3]) : `<div class="feuille vide"><h1>Ce test n'existe plus</h1><a class="b" href="${LIEN_BOTS()}">Revenir aux bots</a></div>`;
   }
-  if (rubrique === "direct" && A.etat.direct) {
+  if (rubrique === "direct" && A.etat.direct && (id || !kraken())) {
     if (!id) return pageDirect(await api("GET", "/api/direct"));
     const s = await api("GET", "/api/services/" + encodeURIComponent(id)).catch(() => null);
-    return s ? pageSuivi(s) : `<div class="feuille vide"><h1>Ce bot n'est plus dans la liste</h1><a class="b" href="#/direct">Revenir au direct</a></div>`;
+    return s ? pageSuivi(s) : `<div class="feuille vide"><h1>Ce bot n'est plus dans la liste</h1><a class="b" href="${kraken() ? "#/" : "#/direct"}">${kraken() ? "Revenir à l'accueil" : "Revenir au direct"}</a></div>`;
+  }
+  if (kraken()) {
+    if (["reglages", "acces"].includes(rubrique)) return pageOptions(rubrique === "acces" ? "acces" : id);
+    if (rubrique === "journal") return pageJournal(id);
+    if (rubrique === "bots") return pageAccueil();
+    if (!rubrique || rubrique === "direct") return pageTableau();
   }
   if (rubrique === "acces" && A.etat.admin) return pageAcces(await api("GET", "/api/acces"));
   return {nouveau: pageNouveau, comparer: pageComparer, strategies: pageStrategies, setups: pageStrategies, strategie: () => pageStrategie(id), setup: () => pageSetup(id, suite), guide: () => pageGuide(id)}[rubrique]?.() ?? pageAccueil();
@@ -78,14 +99,18 @@ async function afficher(garder) {
   contenu.innerHTML = html;
   fermerBulle();
   centrer(contenu);
-  $$("#barre nav a, #bas a").forEach(a => a.toggleAttribute("aria-current", a.hash === "#/" + (RUBRIQUE_DE[rubrique] || "")));
+  $$("#barre nav a, #bas a").forEach(a => a.toggleAttribute("aria-current", a.hash === "#/" + rubriqueDe(rubrique)));
   const titre = $("h1", contenu)?.textContent || A.brouillon?.nom;
   document.title = (titre ? titre + ", " : "") + A.atelier.nom;
-  if (!rubrique) chercherBots();
+  if ($("[data-cherche=bots]", contenu)) chercherBots();
   $$(".lancer", contenu).forEach(f => suivreTest(f));
   dessiner(contenu).catch(e => dire(e.message, true));
   monterDirect(contenu);
   monterSuivi(contenu);
+  monterAccueil(contenu);
+  monterJournal(contenu);
+  monterOptions(contenu);
+  monterCreation(contenu);
   if (rubrique === "setup" && id !== "nouveau") images(id).catch(e => dire(e.message, true));
   if (garder) return;
   // Nouvelle page : on repart du haut, ou de l'endroit demandé
@@ -115,8 +140,8 @@ async function actualiser(premier) {
     if (!avant) dessinerBarre();
     bandeau();
     annoncerFins(avant);
-    // On ne touche pas à une page où vous êtes en train d'écrire, ni à celles du direct, qui s'actualisent seules
-    const [rubrique, , suite] = adresse(), ecrit = ["setup", "acces", "direct"].includes(rubrique) || rubrique === "bot" && suite !== "tests" || dialogue.open || !bulle.hidden || contenu.contains(document.activeElement?.closest("input:not([type=radio],[type=checkbox]), select"));
+    // On ne touche pas à une page où vous êtes en train d'écrire, ni à celles qui s'actualisent seules
+    const [rubrique, , suite] = adresse(), ecrit = ["setup", "acces", "direct", "reglages", "journal", "nouveau"].includes(rubrique) || !rubrique && kraken() || rubrique === "bot" && suite !== "tests" || dialogue.open || !bulle.hidden || contenu.contains(document.activeElement?.closest("input:not([type=radio],[type=checkbox]), select"));
     if (premier || !avant) await afficher();
     else if (!ecrit) await afficher(true);
     else if (A.brouillon) { const n = testsDe(A.brouillon.id).length, l = $('.onglets a[href$="/tests"]'); if (l) l.textContent = n ? `Résultats (${n})` : "Résultats"; }
@@ -166,6 +191,8 @@ async function enregistrer() {
   const noter = (texte, classe) => { const s = $("#sauve"); if (s) { s.textContent = typo(texte); s.className = classe; } };
   try {
     await api("PUT", "/api/bots/" + b.id, {nom: b.nom, params: b.params, notes: b.notes});
+    // Réglages changés : une simulation faite avant ne vaut plus pour eux. Le serveur le confirmera à la prochaine lecture.
+    if (bot(b.id) && !memesReglages(bot(b.id).params, b.params)) A.etat.direct?.passages?.forEach(x => { if (x.bot === b.id) x.actuel = false; });
     Object.assign(bot(b.id) || {}, {nom: b.nom, params: structuredClone(b.params), notes: b.notes});
     noter("Enregistré", "petit doux");
   } catch (e) { noter("Non enregistré : " + e.message, "petit moins"); throw e; }
@@ -255,13 +282,15 @@ const ACTIONS = {
     await Promise.all(A.etat.tests.filter(t => t.lot === lot).map(t => api("DELETE", "/api/tests/" + t.id))); await actualiser(); dire("Tests supprimés.");
   },
   async reprendre(id) {
-    const t = A.etat.tests.find(x => x.id === id), b = bot(t.bot);
-    await api("PUT", "/api/bots/" + b.id, {nom: b.nom, params: t.params});
-    await actualiser(); aller("#/bot/" + b.id); dire("Le bot utilise maintenant les réglages de ce test.");
+    const t = A.etat.tests.find(x => x.id === id), b = bot(t.bot), choisie = t.config.strategies;
+    clearTimeout(attente);
+    await api("PUT", "/api/bots/" + b.id, {nom: nomGarde(b, t), params: t.params});
+    A.brouillon = null;                      // ses anciens réglages ne doivent pas revenir
+    await actualiser(); aller(`#/bot/${b.id}${choisie ? "/tests" : ""}`); dire(choisie ? "Stratégie choisie. Le bot a pris ses réglages." : "Le bot utilise maintenant les réglages de ce test.");
   },
   /* En direct : la suite est dans direct.js */
   async service(id) { if (await pretATester()) await ouvrirService(id); },
-  ...ACTIONS_DIRECT,
+  ...ACTIONS_DIRECT, ...ACTIONS_OPTIONS,
 
   toustrades() { toutMontrer(); return afficher(true); },
   trade: i => ouvrirTrade(+i),
@@ -298,19 +327,25 @@ document.addEventListener("click", async ev => {
 
 /* ---------------- Formulaires ---------------- */
 
+/* Un nouveau mot de passe, tapé deux fois */
+function deuxFois(d) {
+  if (d.get("motdepasse") !== d.get("encore")) throw new Error("Les deux saisies sont différentes.");
+  return d.get("motdepasse");
+}
+
 const FORMULAIRES = {
   async connexion(d) { await api("POST", "/api/connexion", {nom: d.get("nom"), motdepasse: d.get("motdepasse")}); await ouvrir(); },
   async invitation(d) {
-    if (d.get("motdepasse") !== d.get("encore")) throw new Error("Les deux saisies sont différentes.");
-    await api("POST", "/api/invitation", {jeton: adresse()[1], motdepasse: d.get("motdepasse")});
+    await api("POST", "/api/invitation", {jeton: adresse()[1], motdepasse: deuxFois(d)});
     history.replaceState(null, "", "#/");
     await ouvrir();
   },
+  async provisoire(d) { await api("POST", "/api/motdepasse", {motdepasse: deuxFois(d)}); await ouvrir(); dire("Mot de passe enregistré."); },
   async motdepasse(d) { await api("POST", "/api/motdepasse", {ancien: d.get("ancien"), motdepasse: d.get("motdepasse")}); dialogue.close(); dire("Mot de passe changé."); },
   async inviter(d) {
-    const r = await api("POST", "/api/acces", {nom: d.get("nom")});
+    const r = await api("POST", "/api/acces", {nom: d.get("nom"), ...(d.get("mode") === "motdepasse" ? {motdepasse: d.get("motdepasse")} : {})});
     await afficher(true);
-    $("#lien").innerHTML = typo(lienInvitation(r));
+    $("#lien").innerHTML = typo(accesCree(r));
   },
   async surprise(d, f, bouton) {
     const video = d.get("video"), texte = bouton.textContent;
@@ -321,7 +356,7 @@ const FORMULAIRES = {
     $("#secret").open = true;
     dire("Enregistré. Le code marche tout de suite.");
   },
-  async supprimer(d, f) { await api("DELETE", "/api/bots/" + f.dataset.id); dialogue.close(); A.brouillon = null; await actualiser(); aller("#/"); dire("Bot supprimé."); },
+  async supprimer(d, f) { await api("DELETE", "/api/bots/" + f.dataset.id); dialogue.close(); A.brouillon = null; await actualiser(); aller(LIEN_BOTS()); dire("Bot supprimé."); },
   async test(d, f) {
     const souci = suivreTest(f);
     if (souci) throw new Error(souci);
@@ -330,6 +365,13 @@ const FORMULAIRES = {
     memoire.ecrire("test", reglages);
     if (dialogue.open) dialogue.close();
     await actualiser(); aller(`#/bot/${id}/tests`); dire(nombre > 1 ? `${nombre} tests lancés.` : "Test lancé.");
+  },
+  async creation(d, f) {
+    const c = lireCreation(f), {id} = await api("POST", "/api/bots", c.bot);
+    let nombre = 0, souci = "";
+    // Le bot existe déjà : si son test ne peut pas partir, on montre le bot et on dit pourquoi
+    try { ({nombre} = await api("POST", `/api/bots/${id}/tests`, {...c.test, strategies: c.strategies})); memoire.ecrire("test", c.test); } catch (e) { souci = e.message; }
+    await actualiser(); aller(`#/bot/${id}${nombre ? "/tests" : ""}`); dire(souci || `Bot créé. ${nombre > 1 ? `${nombre} tests lancés.` : "Son test est lancé."}`, !!souci);
   },
   async idee(d, f, bouton) {
     const c = {nom: d.get("nom"), reponses: Object.fromEntries(A.def.questions.map(q => [q.k, d.get(q.k)]))}, avant = A.etat.idees.find(x => x.id === f.dataset.id), choisi = d.get("etat");
@@ -340,7 +382,7 @@ const FORMULAIRES = {
     dire(c.etat === "envoye" ? "Stratégie envoyée." : "Enregistré.");
     aller(c.etat === "brouillon" ? "#/setup/" + (r.id || f.dataset.id) : "#/strategies");
   },
-  ...FORMULAIRES_DIRECT,
+  ...FORMULAIRES_DIRECT, ...FORMULAIRES_OPTIONS,
 };
 
 document.addEventListener("submit", async ev => {
@@ -376,7 +418,16 @@ document.addEventListener("input", ev => {
   const el = ev.target, d = el.dataset;
   if (el.closest(".lancer")) return suivreTest(el.closest(".lancer"), el);
   if (el.closest(".mise-en-service")) return suivreService(el.closest(".mise-en-service"), el);
+  if (el.closest(".creation")) return suivreCreation(el.closest(".creation"), el);
+  if (el.closest(".options")) return suivreOptions(el);
   if (el.closest(".decrire")) { if (el.type === "file") joindre(el); else modifie = true; return; }
+
+  // Nouvel accès : mot de passe par défaut, ou lien d'invitation
+  if (el.name === "mode") {
+    $$("[data-m]", el.form).forEach(z => { z.hidden = z.dataset.m !== el.value; });
+    $("#mp").disabled = el.value !== "motdepasse";
+    return;
+  }
 
   // Choix d'affichage
   if (el.name === "vue") { reglerVue(el.value); return afficher(); }
@@ -442,19 +493,24 @@ addEventListener("beforeunload", ev => { if (modifie || attente) ev.preventDefau
 
 /* ---------------- Connexion et démarrage ---------------- */
 
-function deconnecter() {
+/* Un formulaire seul, sans la barre des menus : connexion, invitation ou choix du mot de passe */
+function porte(html) {
+  contenu.innerHTML = typo(html);
+  document.title = A.atelier.nom;
+  $("input", contenu).focus();
+}
+function deconnecter(html = pageConnexion()) {
   A.etat = A.brouillon = A.test = null; page = "";
   clearTimeout(minuterie);
   $("#barre").hidden = $("#bas").hidden = true;
   $("#alerte").innerHTML = "";
   if (dialogue.open) dialogue.close();
-  if (adresse()[0] === "invitation") return;
-  contenu.innerHTML = typo(pageConnexion());
-  document.title = A.atelier.nom;
-  $("#u").focus();
+  if (adresse()[0] !== "invitation") porte(html);
 }
 addEventListener("service", () => actualiser());          // un bot vient d'être mis en service, arrêté ou retiré : direct.js
+session.redessiner = () => afficher(true);
 session.perdue = () => { if (!$("[data-f=connexion]")) deconnecter(); };
+session.provisoire = () => { if (!$("[data-f=provisoire]")) deconnecter(pageProvisoire()); };
 
 async function ouvrir() {
   A.def = await api("GET", "/api/definition");
@@ -464,7 +520,7 @@ async function ouvrir() {
 
 async function demarrer() {
   A.atelier = await api("GET", "/api/atelier");
-  if (adresse()[0] === "invitation") { contenu.innerHTML = typo(pageInvitation()); document.title = A.atelier.nom; $("#m1").focus(); return; }
+  if (adresse()[0] === "invitation") return porte(pageInvitation());
   await ouvrir();
 }
 demarrer().catch(e => { if (!$("form", contenu)) contenu.innerHTML = `<p class="page note rouge">${esc(e.message)}</p>`; });

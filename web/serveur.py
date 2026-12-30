@@ -58,6 +58,7 @@ def cle_secrete():
 
 echecs = {}            # adresse : [nombre d'échecs, heure du dernier]
 PUBLIC = {"accueil", "static", "atelier", "connexion", "accepter_invitation"}
+PROVISOIRE = PUBLIC | {"changer_motdepasse", "deconnexion"}     # tout ce que permet un mot de passe par défaut
 
 
 @app.before_request
@@ -66,6 +67,8 @@ def proteger():
     connecte = compte and session.get("marque") == utilisateurs.marque(compte)
     if request.endpoint not in PUBLIC and not connecte:
         return jsonify(erreur="Connectez-vous."), 401
+    if connecte and compte.get("provisoire") and request.endpoint not in PROVISOIRE:
+        return jsonify(erreur="Choisissez d'abord votre mot de passe.", changer=True), 403
     g.nom, g.admin = (session["nom"], compte["admin"]) if connecte else (None, False)
     # Un autre site ne peut pas envoyer cet en-tête à votre insu
     if request.method != "GET" and request.headers.get("X-Atelier") != "1":
@@ -146,7 +149,10 @@ def deconnexion():
 @app.post("/api/motdepasse")
 def changer_motdepasse():
     d = corps()
-    if not utilisateurs.verifier(g.nom, str(d.get("ancien", ""))):
+    if utilisateurs.lire()[g.nom].get("provisoire"):      # la personne vient d'entrer avec : inutile de le redemander
+        if utilisateurs.verifier(g.nom, str(d.get("motdepasse", ""))):
+            return jsonify(erreur="Choisissez un mot de passe différent de celui que vous avez reçu."), 400
+    elif not utilisateurs.verifier(g.nom, str(d.get("ancien", ""))):
         return jsonify(erreur="Le mot de passe actuel est incorrect."), 400
     utilisateurs.enregistrer(g.nom, motdepasse_valide(d), g.admin)
     ouvrir_session(g.nom)
@@ -173,18 +179,25 @@ def accepter_invitation():
 @app.get("/api/acces")
 def liste_acces():
     reserve_admin()
-    return jsonify(comptes=[{"nom": n, "admin": c["admin"]} for n, c in utilisateurs.lire().items()],
+    return jsonify(comptes=[{"nom": n, "admin": c["admin"], "provisoire": bool(c.get("provisoire"))} for n, c in utilisateurs.lire().items()],
                    invitations=[i["nom"] for i in utilisateurs.invitations().values()],
                    surprise={"code": f.stem, "taille": f.stat().st_size} if (f := surprise.video()) else None)
 
 
 @app.post("/api/acces")
-def inviter():
+def ajouter_acces():
+    """Avec un mot de passe par défaut, le compte existe tout de suite. Sans, un lien d'invitation est créé."""
     reserve_admin()
-    nom = str(corps().get("nom", "")).strip().lower()
+    d = corps()
+    nom = str(d.get("nom", "")).strip().lower()
     if not utilisateurs.nom_valide(nom):
         raise reglages.ReglageInvalide("Le nom doit faire 2 à 30 lettres ou chiffres, sans accent ni espace.")
-    return jsonify(nom=nom, jeton=utilisateurs.inviter(nom))
+    if "motdepasse" not in d:
+        return jsonify(nom=nom, jeton=utilisateurs.inviter(nom))
+    if nom == g.nom:
+        return jsonify(erreur="C'est votre propre compte : changez votre mot de passe en cliquant sur votre nom, en haut."), 400
+    utilisateurs.creer(nom, motdepasse_valide(d))
+    return jsonify(nom=nom)
 
 
 @app.delete("/api/acces/<nom>")

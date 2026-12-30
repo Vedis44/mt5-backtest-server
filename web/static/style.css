@@ -378,6 +378,7 @@ figcaption{margin-top:8px}
 a.modele:hover{border-color:var(--bleu);color:var(--encre)}
 a.modele:hover h2{color:var(--bleu)}
 .badge{display:inline-block;margin-left:10px;padding:2px 9px;border-radius:4px;background:var(--bleu-fond);color:var(--bleu2);font-size:13.5px;font-weight:500;letter-spacing:0;vertical-align:2px;white-space:nowrap}
+.badge.vrai{background:var(--encre);color:var(--feuille)}
 .decrites{margin-top:48px}
 .decrites .tete{margin-bottom:16px}
 .lignes>a{display:grid;grid-template-columns:minmax(0,1fr) auto 130px;gap:6px 24px;align-items:center;padding:14px 20px;color:var(--encre);text-decoration:none}
@@ -824,7 +825,7 @@ td.coche input{margin:0}
 .ligne-direct dl{display:grid;grid-template-columns:112px 84px 96px;gap:14px}
 .ligne-direct dt{font-size:13.5px;color:var(--encre2)}
 .ligne-direct dd{font-weight:500;font-variant-numeric:tabular-nums}
-.ligne-direct .actions{flex-wrap:nowrap;gap:4px}
+.ligne-direct .actions{flex-wrap:nowrap;gap:4px;min-width:184px}     /* « Voir agir » et deux boutons : les lignes restent alignées avec un seul */
 .finis,.reglages-service{margin-top:20px}
 .finis summary,.reglages-service summary{padding:15px 20px;font-weight:600;cursor:pointer}
 .finis summary:hover,.reglages-service summary:hover{color:var(--bleu)}
@@ -841,7 +842,198 @@ td.coche input{margin:0}
 [data-z=avis]>*{margin-bottom:16px}
 .choix-arret{gap:14px}
 .mise-en-service legend{margin-bottom:7px}
+.mise-en-service [data-m=argent]{display:grid;gap:12px}
+.mise-en-service [data-m=argent] .case{padding:4px 0}
 .mise-en-service .seg input:disabled+span{border-color:var(--trait);color:var(--encre2)}
+
+/* ---------------- Cairn Kraken : les trois niveaux ----------------
+   Backtest en gris, simulation en violet, réel à l'encre : la couleur dit toujours quel argent est en jeu. */
+
+.pierres{flex:none;width:36px;height:35px;fill:none;stroke:var(--bord);stroke-width:1.1;stroke-linejoin:round}
+.pierres .posee{fill:var(--niveau,currentColor);stroke:var(--niveau,currentColor)}
+.backtest{--niveau:var(--bord)}.simulation{--niveau:var(--s3)}.reel{--niveau:var(--encre)}
+.badge.argent{margin-left:0;border:1px solid var(--bord);background:none;color:var(--encre2)}
+.badge.argent.simulation{border-color:transparent;background:color-mix(in srgb,var(--s3) 16%,var(--feuille));color:color-mix(in srgb,var(--s3) 72%,var(--encre))}
+.badge.argent.reel{border-color:var(--encre);background:var(--encre);color:var(--feuille)}
+h1 .badge.argent,h3 .badge.argent{margin-left:10px}
+.onglets .badge{margin-left:9px;vertical-align:1px}
+
+/* Le chemin d'un bot : trois étapes reliées */
+.chemin{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.chemin li{display:flex;align-items:flex-start;min-width:0}
+.chemin li:not(:last-child)::after{content:"";flex:1 1 0;min-width:8px;height:2px;margin-top:19px;border-radius:1px;background:var(--trait)}
+.chemin li:is(.fait,.cours):has(+li:is(.fait,.cours,.afaire))::after{background:var(--niveau)}
+.chemin li>*{display:grid;grid-template-columns:28px minmax(0,auto);gap:1px 10px;align-items:start;min-width:0;padding:6px 8px;border-radius:5px;color:var(--encre);text-decoration:none}
+.chemin button{border:0;background:none;text-align:left}
+.chemin :is(a,button):hover{background:var(--creux);color:var(--encre)}
+.chemin button .rond{border-color:var(--bleu);color:var(--bleu)}
+.chemin :is(a,button):hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.chemin .rond{display:grid;place-items:center;width:28px;height:28px;border:1.5px solid var(--bord);border-radius:50%;color:var(--encre2)}
+.chemin .rond .ic{width:16px;height:16px;stroke-width:2.1}
+.chemin .quoi b,.chemin .quoi small{display:block;line-height:1.3}
+.chemin .quoi b{font-weight:500}
+.chemin .quoi small{color:var(--encre2);font-size:13.5px}
+.chemin .chiffre{grid-column:2;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
+.chemin .fait .rond,.chemin .cours .rond{border-color:var(--niveau);background:var(--niveau);color:var(--feuille)}
+.chemin .ferme{color:var(--encre2)}
+.chemin .ferme .rond{border-style:dashed}
+.chemin .ferme .quoi b{color:var(--encre2)}
+.bot.chemine{grid-template-columns:130px minmax(150px,1fr) minmax(440px,2.7fr) 276px;gap:10px 22px}
+.bot.chemine .actions{justify-content:flex-end}
+.chemin-bot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 28px;align-items:center;padding:12px 20px 12px 6px;margin-bottom:18px}
+.suite-bot{display:flex;align-items:center;gap:16px}
+.suite-bot p{max-width:30ch;color:var(--encre2);text-align:right}
+
+/* ---------------- Créer un bot en quatre questions ---------------- */
+
+.creation{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.creation .pile{display:grid;gap:20px}
+.creation h2+p{margin-top:4px}
+.creation h2~:is(.tuiles,.cases-2){margin-top:16px}
+.creation .tuiles+p{margin-top:12px}
+.tuiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tuiles.larges{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tuiles label{position:relative;display:grid}
+.tuiles input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.tuiles span{display:grid;gap:2px;align-content:start;padding:11px 14px 13px;border:1px solid var(--bord);border-radius:5px;background:var(--feuille);line-height:1.3}
+.tuiles b{font-size:17px}
+.tuiles em{font-style:normal;font-size:15px}
+.tuiles small{color:var(--encre2);margin-top:2px}
+.tuiles input:hover+span{border-color:var(--encre)}
+.tuiles input:checked+span{border-color:var(--bleu);background:var(--bleu-fond);box-shadow:inset 0 0 0 1px var(--bleu)}
+.tuiles input:checked+span b{color:var(--bleu2)}
+.tuiles input:focus-visible+span{outline:3px solid var(--bleu);outline-offset:2px}
+.recap{position:sticky;top:82px;overflow:hidden}
+.recap>[data-m=dessin]{background:var(--creux);border-bottom:1px solid var(--trait)}
+.recap .dedans{display:grid;gap:15px;padding:18px 20px 20px}
+.recap .puces{font-size:15px;line-height:1.4}
+.recap .b.p{justify-content:center;min-height:46px}
+.petits-plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;padding:14px 16px}
+.petits-plans figcaption{margin-top:3px;font-size:13px;line-height:1.25;color:var(--encre2);text-align:center}
+.tete.modeles{margin-top:52px}
+.classement td{padding-top:11px;padding-bottom:11px}
+.classement .badge{margin:0}
+.classement .rang{justify-content:flex-end}
+.lancement .intro{margin:2px 0 14px;font-size:16px}
+
+/* ---------------- Accueil de Cairn Kraken ---------------- */
+
+.prochaine{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-content:space-between;padding:17px 24px;margin-bottom:20px;border-left:4px solid var(--bleu)}
+.prochaine h2{font-size:20px}
+.prochaine p{margin-top:3px}
+.prochaine>div{flex:1 1 420px}
+.tableau{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr) minmax(0,1.16fr);gap:20px;align-items:start}
+.tableau>li{display:grid;gap:14px;padding:18px 20px 20px;border-top:4px solid var(--niveau)}
+.tableau header{display:flex;align-items:center;gap:13px}
+.tableau header h2{font-size:21px;line-height:1.1}
+.tableau header p{font-size:14.5px;color:var(--encre2);margin-top:2px}
+.tableau header .badge{margin-left:auto}
+.tableau>li>.b{justify-self:start}
+.tableau .rien{padding:15px 16px;border:1px dashed var(--bord);border-radius:5px;color:var(--encre2);font-size:15px}
+.voir-tout{font-weight:500;font-size:15px;justify-self:start}
+.petits-bots li{display:grid;gap:5px;justify-items:start;padding:13px 0}
+.petits-bots li+li{border-top:1px solid var(--trait)}
+.petits-bots li:first-child{padding-top:2px}.petits-bots li:last-child{padding-bottom:2px}
+.petits-bots li>div{display:flex;gap:12px;justify-content:space-between;align-items:baseline;width:100%}
+.petits-bots b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.petits-bots .b{margin-top:4px}
+:is(.petits-bots,.carte) h3{min-width:0;overflow-wrap:anywhere}
+:is(.petits-bots,.carte) h3 a{color:var(--encre);text-decoration:none}
+:is(.petits-bots,.carte) h3 a:hover{color:var(--bleu);text-decoration:underline}
+.carte{display:grid;gap:9px;padding:14px 16px;border:1px solid var(--trait);border-radius:5px;background:var(--creux)}
+.carte .haut{display:flex;gap:14px;justify-content:space-between;align-items:flex-start}
+.carte .vaut{flex:none;text-align:right;line-height:1.2;font-variant-numeric:tabular-nums}
+.carte .vaut b{display:block;font-size:22px;font-weight:500;letter-spacing:-.01em}
+.carte .vaut small{color:var(--encre2)}
+.carte .dit{font-weight:500;line-height:1.35}
+.carte .eteint{color:var(--encre2)}
+.carte .actions{gap:2px;margin:1px 0 -4px -4px}
+.carte .actions .b:first-child{margin:0 6px 0 4px}
+.vers-assez{display:grid;gap:5px}
+.jauge.fine,.vers-assez .jauge{height:6px}
+.carte .jauge{background:var(--trait)}
+.vers-assez .jauge i{background:var(--s3)}
+.compte-reel{display:flex;flex-wrap:wrap;gap:8px 30px}
+.compte-reel dt{font-size:14px;color:var(--encre2)}
+.compte-reel dd{font-size:21px;font-weight:500;letter-spacing:-.01em;line-height:1.2;font-variant-numeric:tabular-nums}
+.perte-max{display:grid;gap:6px}
+.perte-max p{display:flex;justify-content:space-between;gap:12px;max-width:none;font-variant-numeric:tabular-nums}
+.bas-accueil{align-items:start}
+.derniers li,.marches li{display:grid;align-items:center;gap:6px 16px;padding:10px 0}
+.derniers li+li,.marches li+li{border-top:1px solid var(--trait)}
+.derniers li{grid-template-columns:minmax(0,1fr) auto 92px}
+.marches li{grid-template-columns:minmax(0,1fr) minmax(70px,150px) 112px}
+.derniers small,.marches small{display:block}
+.derniers a{font-weight:500;color:var(--encre);text-decoration:none;overflow-wrap:anywhere}
+.derniers a:hover{color:var(--bleu);text-decoration:underline}
+.courbe-prix{display:block;width:100%;height:34px;fill:none;stroke:var(--bleu);stroke-width:1.6;stroke-linejoin:round}
+.courbe-prix path{vector-effect:non-scaling-stroke}
+
+/* Un trade en cours : vendre ou protéger. Puis la fenêtre « Passer en réel » */
+.gestes-trade{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.gestes-trade .b{flex:1 1 auto;padding:6px 11px;min-height:38px;font-size:15px}
+.gestes-trade+p.petit{font-size:14px;margin-top:8px}
+.avant-reel h3{margin-bottom:11px}
+.avant-reel .reperes{gap:11px;margin-bottom:4px}
+.avant-reel .reperes p{font-size:15px;color:var(--encre2)}
+
+/* Le même bot à chaque étape */
+.compare{margin-top:40px}
+.compare .intro{margin:7px 0 16px;font-size:16px}
+.compare th[scope=row]{font-weight:400;font-size:15.5px}
+.compare thead th{font-size:16px;font-weight:600;color:var(--encre);vertical-align:bottom}
+.compare thead .pierres{display:block;width:28px;height:27px;margin:0 0 5px auto}
+.compare .ici{background:var(--creux);font-weight:600}
+.compare th.n,.compare td.n{padding:9px 16px 9px 18px}
+
+/* ---------------- Journal ---------------- */
+
+.cumul{margin:20px 0}
+.cumul h2{margin-bottom:12px}
+[data-journal] .lancement{margin-top:20px}
+[data-journal] .tete-groupe select{width:auto;max-width:260px;min-height:36px;padding:4px 10px}
+.journal b{font-weight:600}
+@media (max-width:900px){.journal td .doux,.journal :is(th,td):is(:nth-child(5),:nth-child(7)){display:none}}
+.activite{padding:0 20px 14px}
+.activite li{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 16px;padding:8px 0;border-top:1px solid var(--trait);font-size:15px}
+
+/* ---------------- Réglages ---------------- */
+
+.large-gauche{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start;margin-top:0}
+.options form{display:grid;gap:18px;justify-items:start}
+.options form>.f,.options .corps>.f{width:min(420px,100%)}
+.options form fieldset{width:100%}
+.options legend{margin-bottom:9px}
+.options .pile-large h2{margin-bottom:8px}
+.options .voyant{margin:10px 0 14px}
+.options .cartouche{margin:14px 0 18px}
+.options .perte-max{margin-bottom:12px}
+.options h2+p{margin-top:5px}
+.options h2+.puces{margin-top:14px}
+.options section>.rang,.options section>.note{margin-top:14px}
+.options .cases-2{width:100%}
+.options section>form{margin-top:16px}
+.options details>summary{cursor:pointer;color:var(--bleu);font-size:15px}
+.options details>:not(summary){margin-top:10px}
+.options .note{width:100%}
+.options .liaison>ol{width:100%}
+.options .liaison .corps{display:grid;gap:15px;justify-items:start;width:100%}
+.options .liaison li>div{width:100%}
+.protections h2{margin-bottom:16px}
+.protections .reperes .ic{background:var(--bleu-fond);color:var(--bleu);stroke-width:1.8}
+.protections .reperes p{color:var(--encre2)}
+.droits{display:grid;gap:7px;width:100%;max-width:560px;padding:14px 18px;border:1px solid var(--trait);border-radius:5px;background:var(--creux)}
+.droits li{display:grid;grid-template-columns:20px minmax(0,1.35fr) minmax(0,1fr);gap:10px;align-items:center}
+.droits b{font-weight:500}
+.droits .ic{color:var(--gain-texte);stroke-width:2.4}
+.droits small{color:var(--encre2)}
+.droits .ko{margin-top:4px;padding-top:10px;border-top:1px solid var(--trait)}
+.droits .ko .ic,.droits .ko small{color:var(--perte-texte)}
+.etat-serveur dl{margin:14px 0 18px}
+.etat-serveur .voyant{margin:0}
+.etat-serveur dl>div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 20px;padding:11px 0;border-top:1px solid var(--trait)}
+.dedans-fenetre{padding:0 28px}
+.dedans-fenetre .reperes{gap:9px}
 
 /* ---------------- Guide ---------------- */
 
@@ -862,6 +1054,12 @@ td.coche input{margin:0}
 .definitions>div:not([hidden])~div{border-top:1px solid var(--trait)}
 .definitions dt{font-weight:600}
 .definitions dd{margin-top:2px;max-width:70ch;font-size:16px;line-height:1.5}
+/* Backtest, démo ou simulation, réel : le tableau du guide */
+.niveaux{table-layout:fixed}
+.niveaux th,.niveaux td{white-space:normal;padding:11px 18px;vertical-align:top;line-height:1.4}
+.niveaux td:first-child,.niveaux th[scope=row]{width:22%;font-weight:400;font-size:15.5px;color:var(--encre2)}
+.niveaux thead th{font-size:17px;font-weight:600;color:var(--encre);padding-top:16px;box-shadow:inset 0 3px var(--niveau)}
+.niveaux thead .pierres{display:block;width:30px;height:29px;margin-bottom:6px}
 .parcours{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
 .parcours li{display:grid;gap:7px;align-content:start;padding-top:14px;border-top:3px solid var(--bleu);line-height:1.35}
 .parcours p{font-size:15px;color:var(--encre2);line-height:1.4}
@@ -911,6 +1109,7 @@ td.coche input{margin:0}
   .bot .resultat{gap:4px}.bot .resultat b{min-width:92px}
   .bot .mini-courbe{width:112px}
   .bot dl{gap:8px}
+  .bot.chemine{grid-template-columns:104px minmax(150px,1fr) minmax(440px,2.7fr) 276px;gap:10px 18px}
 }
 @media (max-width:1240px){
   .editeur{grid-template-columns:196px minmax(0,1fr) 370px;gap:28px}
@@ -918,6 +1117,10 @@ td.coche input{margin:0}
   .bot{grid-template-columns:120px minmax(0,1fr) auto}
   .bot .chiffres{grid-column:2/-1;grid-row:2;justify-content:flex-start}
   .bot .actions{grid-column:3;grid-row:1}
+  .bot.chemine{grid-template-columns:120px minmax(0,1fr) auto}
+  .bot.chemine .chemin{grid-column:1/-1;grid-row:2;margin-left:-8px}
+  .creation{grid-template-columns:minmax(0,1fr) 320px}
+  .tuiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ligne-direct{grid-template-columns:minmax(0,1fr) auto}
   .ligne-direct dl{grid-row:2;grid-column:2}
 }
@@ -942,6 +1145,12 @@ td.coche input{margin:0}
   .sommaire{position:static}
   .sommaire ul{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--trait)}
   .sommaire a{border-left:0;border-bottom:3px solid transparent;white-space:nowrap}
+  .tableau,.large-gauche,.creation{grid-template-columns:minmax(0,1fr)}
+  .recap{position:static}
+  .tableau>.backtest{order:1}          /* sur un petit écran, ce qui agit en ce moment passe devant */
+  .chemin-bot{grid-template-columns:minmax(0,1fr);padding:12px 16px 14px 6px}
+  .suite-bot{justify-content:space-between;padding-left:16px}
+  .suite-bot p{text-align:left;max-width:none}
 }
 @media (max-width:820px){
   .page{padding:22px 16px 110px}
@@ -983,6 +1192,14 @@ td.coche input{margin:0}
   .frise{margin:4px 14px 0}
   .commandes{padding:14px 14px 10px}.options-jeu{padding:0 14px 14px}
   .lancement{padding:16px 16px 6px}
+  .bot.chemine{grid-template-columns:minmax(0,1fr)}
+  .bot.chemine .actions{grid-column:1;grid-row:auto;justify-content:flex-start}
+  .prochaine{padding:15px 18px}
+  .prochaine>div{flex-basis:100%}
+  .tableau{gap:16px}
+  .tableau>li{padding:16px 16px 18px}
+  .dedans-fenetre{padding:0 18px}
+  .activite li{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:620px){
   .ligne{grid-template-columns:minmax(0,1fr)}
@@ -1004,6 +1221,17 @@ td.coche input{margin:0}
   .cartouche>div:last-child:nth-child(odd){grid-column:1/-1}
   .lignes>a{grid-template-columns:minmax(0,1fr) auto}
   .lignes>a .petit{grid-row:2}
+  /* Les trois étapes d'un bot, l'une sous l'autre */
+  .chemin,.bot.chemine .chemin{grid-template-columns:minmax(0,1fr);margin-left:-8px}
+  .chemin li:not(:last-child)::after{display:none}
+  .chemin li>*{flex:1;grid-template-columns:28px minmax(0,1fr) auto;align-items:center}
+  .chemin .chiffre{grid-column:3}
+  .derniers li{grid-template-columns:minmax(0,1fr) auto}
+  .derniers .badge{grid-row:2;justify-self:start}
+  .derniers b{grid-column:2;grid-row:1}
+  .marches li{grid-template-columns:minmax(0,1fr) 72px 104px;gap:6px 12px}
+  .droits li{grid-template-columns:20px minmax(0,1fr)}.droits small{grid-column:2;margin-top:-6px}
+  .etat-serveur dl>div{grid-template-columns:minmax(0,1fr)}
   .barres{grid-template-columns:minmax(0,1fr) auto}
   .barres .nom{grid-row:1}.barres .n{grid-row:1;grid-column:2}
   .barre-h{grid-column:1/-1;margin-top:5px}
@@ -1021,6 +1249,39 @@ td.coche input{margin:0}
   .changements td:first-child,.changements .libre{grid-column:1/-1}
   .changements td:first-child small{display:inline;margin-left:8px}
   .changements td[data-l]::before{content:attr(data-l);display:block;font-size:13px;color:var(--encre2)}
+  /* Les stratégies comparées : le nom et le choix, puis les chiffres qui comptent */
+  .classement thead,.classement .sec{display:none}
+  .classement,.classement tbody{display:block}
+  .classement tr{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;align-items:center;gap:8px 10px;padding:13px 0;border-bottom:1px solid var(--trait)}
+  .classement tr:last-child{border-bottom:0}
+  .classement td,.classement td.n{border:0;padding:0;text-align:left}
+  .classement td:first-child{grid-column:1/4}
+  .classement td.choix{grid-column:4;grid-row:1;text-align:right}
+  .classement td[colspan]{grid-column:1/3}
+  .classement td[data-l]::before{content:attr(data-l);display:block;font-size:13px;color:var(--encre2)}
+  /* Le journal : le bot et son résultat, puis la date et la raison */
+  .journal thead,.journal td:is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(7)){display:none}
+  .journal,.journal tbody{display:block}
+  .journal tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:10px 0;border-bottom:1px solid var(--trait)}
+  .journal tr:last-child{border-bottom:0}
+  .journal td,.journal td.n{border:0;padding:0;white-space:normal}
+  .journal td:nth-child(2){grid-row:1}
+  .journal td:is(:first-child,:nth-child(6)){grid-row:2;font-size:14px;color:var(--encre2)}
+  .journal td:nth-child(6){text-align:right}
+  .journal td:last-child{grid-row:1;grid-column:2}
+  .journal td .doux{display:none}
+  .compare .dedans{padding-left:14px;padding-right:14px}
+  .niveaux tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .niveaux thead td{display:none}
+  .niveaux tbody th[scope=row]{grid-column:1/-1;width:auto;padding:11px 12px 0;border:0;font-weight:500;font-size:14px}
+  .niveaux td,.niveaux thead th{padding:4px 12px 11px;font-size:15px}
+  .niveaux thead th{padding-top:12px}
+  .compare th[scope=row]{white-space:normal;font-size:14.5px;line-height:1.3}
+  .compare th.n,.compare td.n{padding:9px 7px;font-size:15px}
+  [data-journal] .tete-groupe{flex-wrap:wrap}
+  [data-journal] .tete-groupe .rang{width:100%}
+  [data-journal] .tete-groupe select{flex:1;max-width:none}
+  .activite li{grid-template-columns:minmax(0,1fr)}
   .guide article{font-size:16px}
   /* Chaque décision d'un bot aussi : la date, le sens et le résultat, puis la phrase */
   .decisions thead{display:none}

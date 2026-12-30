@@ -219,7 +219,7 @@ const AIDE = {
   spread: {quoi: "L'[[spread|écart]] entre le prix d'achat et le prix de vente est ce que prend le courtier. Il grandit la nuit et pendant les annonces : le bot peut alors s'abstenir."},
   spreadV: {quoi: "Écart maximal accepté, en points, la plus petite unité de prix.", lignes: [["EURUSD", "10 points font 1 pip."], ["Or", "Les écarts sont plus grands : relevez l'écart habituel dans MetaTrader avant de fixer la limite."]], courant: [15, 30, 50], curseur: [5, 100, 5]},
 
-  horaire: {quoi: "Hors de ces heures, le bot n'ouvre rien. Un trade déjà ouvert reste suivi, avec son stop et son objectif.", lignes: [["Quelle heure ?", {mt5: "Celle du serveur du courtier, affichée dans la fenêtre Observation du marché de MetaTrader. Elle avance souvent d'une heure sur Paris.", kraken: "L'heure universelle : 8 h ici fait 9 h à Paris en hiver, et 10 h en été."}]]},
+  horaire: {quoi: "Hors de ces heures, le bot n'ouvre rien. Un trade déjà ouvert reste suivi, avec son stop et son objectif.", lignes: [["Quelle heure ?", {mt5: "Celle du serveur du courtier, affichée dans la fenêtre Observation du marché de MetaTrader. Elle avance souvent d'une heure sur Paris.", kraken: "Celle de Paris, été comme hiver."}]]},
   hDebut: {quoi: "Première heure où le bot peut entrer.", curseur: [0, 23, 1]},
   hFin: {quoi: "Le bot n'entre plus à partir de cette heure.", curseur: [1, 24, 1]},
   vendredi: {quoi: "Le marché ferme du vendredi soir au dimanche soir. À la réouverture, le prix peut sauter bien au-delà du stop. Cochée, cette case ferme tout avant."},
