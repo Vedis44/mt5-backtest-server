@@ -1,6 +1,6 @@
 # mt5-backtest-server
 
-Serveur MetaTrader 5 piloté par **Cairn**, une page web : on y crée des bots de trading, on les teste sur les prix passés, puis on les regarde agir sur un compte démo.
+Serveur MetaTrader 5 piloté par **Cairn**, une page web : on y crée des bots de trading et leurs stratégies, on les teste sur les prix passés, puis on les regarde agir sur un compte démo.
 
 Un backtest consiste à rejouer une stratégie de trading sur l'historique des prix, pour voir ce qu'elle aurait donné. Un compte démo suit les prix du moment, avec de l'argent fictif.
 
@@ -29,9 +29,10 @@ Un bot Discord devait d'abord lancer les tests. Il reste dans `discord-bot/`, en
 | `docs/journal.md` | Journal des étapes et des décisions |
 | `docs/installation-vm.md` | Création de la VM Proxmox et installation de Windows Server |
 | `docs/installation-mt5.md` | Installation et réglages de MetaTrader 5 |
-| `docs/cairn.md` | Cairn : installation, démarrage, mise à jour, dépannage |
-| `docs/strategies/` | Règles exactes de chaque robot |
-| `experts/bot-modulaire/` | Robots de Cairn : `BotModulaire` pour les tests, `CairnDirect` pour le direct |
+| `docs/cairn.md` | Cairn : installation, utilisation, mise à jour, dépannage |
+| `docs/cairn-code.md` | Cairn : rôle de chaque fichier, ajout d'un réglage ou d'un bloc de stratégie |
+| `docs/strategies/` | Règles exactes de chaque robot et de chaque modèle |
+| `experts/bot-modulaire/` | Robots de Cairn : `BotModulaire` pour les tests, `CairnDirect` pour le direct. Script `CairnNews` pour le calendrier économique |
 | `experts/tendance-repli-ema/` | Premier robot, lancé à la main |
 | `tester/` | Modèles de fichiers `.ini` du testeur |
 | `scripts/` | Scripts PowerShell (installation, mise à jour, compilation, backtest) |
@@ -43,6 +44,7 @@ Un bot Discord devait d'abord lancer les tests. Il reste dans `discord-bot/`, en
 
 - Aucun secret dans ce dépôt : le jeton Discord est dans `discord-bot/.env` sur la VM uniquement (modèle : `.env.example`).
 - Le mot de passe du compte démo est saisi uniquement dans MetaTrader. Cairn ne le voit jamais.
+- L'adresse Discord des alertes est un secret elle aussi. Chacun la colle dans la page : elle reste sur la VM, et la page ne la montre plus jamais.
 - Import de DLL désactivé dans MetaTrader 5.
 - Cairn demande une connexion par personne. Seule l'empreinte des mots de passe est enregistrée, sur la VM.
 - Quand le bot Discord reprendra, seul le rôle autorisé pourra lancer des backtests ou déposer des robots.
@@ -54,7 +56,7 @@ Un bot Discord devait d'abord lancer les tests. Il reste dans `discord-bot/`, en
 
 ### Cairn, la page web
 
-Cairn sert à créer des bots, à les tester dans MetaTrader 5, à les regarder agir au ralenti et à comparer les résultats. Un bot testé peut ensuite agir en direct sur un compte démo, sans argent réel. Installation, démarrage et dépannage : [`docs/cairn.md`](docs/cairn.md). Règles des setups : [`docs/strategies/bot-modulaire.md`](docs/strategies/bot-modulaire.md).
+Cairn sert à créer des bots, à les tester dans MetaTrader 5, à les regarder agir au ralenti et à comparer les résultats. Une stratégie se choisit toute prête, s'assemble dans la page, ou s'importe d'un plan traduit par une IA. Elle se garde dans « Mes stratégies », puis s'ajoute à un ou plusieurs bots. Un bot testé peut ensuite agir en direct sur un compte démo, sans argent réel. Il prévient sur Discord de ses trades et de ses soucis, si on le souhaite. Installation, démarrage et dépannage : [`docs/cairn.md`](docs/cairn.md). Règles des stratégies : [`bot-modulaire.md`](docs/strategies/bot-modulaire.md) et [`strategies-par-etapes.md`](docs/strategies/strategies-par-etapes.md).
 
 ### Lancer un backtest à la main (dans la VM, MT5 fermé)
 

@@ -11,12 +11,12 @@ const f = x => +x.toFixed(1);
 export const LARGEURS = [2.5, 3.5, 5, 7, 10, 14, 20];      // largeur d'une bougie, écart compris, à chaque cran de zoom
 const VOLET = 58;                                          // hauteur d'un petit graphique (RSI, volume, MACD)
 
-/* Échelle qui ne bouge que si les valeurs en sortent, ou n'en occupent plus que la moitié */
-function echelle() {
+/* Échelle qui ne bouge que si les valeurs en sortent, ou n'en occupent plus que la moitié. marge : place vide en haut et en bas. */
+function echelle(marge = .1) {
   let bas = 0, haut = 0;
   return (a, b, refaire) => {
     const e = b - a || Math.abs(b) * .01 || 1;
-    if (refaire || a < bas || b > haut || e < (haut - bas) * .5) { bas = a - e * .1; haut = b + e * .1; }
+    if (refaire || a < bas || b > haut || e < (haut - bas) * .5) { bas = a - e * marge; haut = b + e * marge; }
     return [bas, haut];
   };
 }
@@ -38,8 +38,8 @@ function temps(bougies, minutes, l) {
 }
 
 /* c : numéro de chaque colonne d'une bougie ; volets : [{k, nom, seuils}] ; prix : x → texte ; depart : ce qu'on écrit là où le bot commence ;
-   haut : hauteur du graphique au plus ; autour : place à laisser au reste de la page dans l'écran */
-export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du test", haut = 430, autour = 420}) {
+   haut : hauteur du graphique au plus ; autour : place à laisser au reste de la page dans l'écran ; marge : voir echelle() */
+export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du test", haut = 430, autour = 420, marge}) {
   zone.innerHTML = `<svg class="plan scene" role="img" tabindex="-1">
     <defs><clipPath id="cadre-scene"><rect x="0" y="0"/></clipPath></defs>
     <g data-s="fond"></g>
@@ -47,7 +47,7 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
       <g class="bg hausse"><path data-s="m1"/><path data-s="c1" class="corps"/></g><g class="bg baisse"><path data-s="m0"/><path data-s="c0" class="corps"/></g><g data-s="marques"></g></g>
     <g data-s="volets"></g><g data-s="dessus"></g></svg>`;
   const svg = $("svg", zone), s = Object.fromEntries([...svg.querySelectorAll("[data-s]")].map(e => [e.dataset.s, e])), cadre = $("clipPath rect", svg);
-  const echPrix = echelle(), echVolets = volets.map(echelle);
+  const echPrix = echelle(marge), echVolets = volets.map(() => echelle());
   let L = 0, H = 0, bas = 0, l = 7, gauche = 0, droite = 92, derniere = null;
   const poser = (e, html) => { if (e._html !== html) { e._html = html; e.innerHTML = html; } };
   const tracer = (nom, d) => { if (s[nom]._d !== d) { s[nom]._d = d; s[nom].setAttribute("d", d); } };
@@ -66,9 +66,11 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
       return Math.floor((L - gauche - droite - libre() - 2) / l);
     },
 
-    /* v : {premier, bougies, plan, trades, signaux, debut, refaire}. Les moments (t) se comptent en bougies, comme dans rejeu.js. */
+    /* v : {premier, bougies, plan, trades, signaux, etapes, debut, refaire}. Les moments (t) se comptent en bougies, comme dans rejeu.js.
+       etapes : les suites données par parcoursEtapes(), commentaire.js. */
     dessiner(v) {
       const b = v.bougies, n = b.length, p = v.plan, fin = L - droite, ou = t => X(Math.max(0, Math.ceil(t) - 1 - v.premier));
+      const rangDe = (d, t) => d === undefined ? Math.ceil(t) - 1 - v.premier : d < b[0][0] ? -1 : b.findLastIndex(x => x[0] <= d);     // -1 : avant la première bougie affichée
       const niveaux = p ? [p.entree, p.stop, p.objectif] : [];
       const [mini, maxi] = echPrix(Math.min(...b.map(x => x[c.bas]), ...niveaux), Math.max(...b.map(x => x[c.haut]), ...niveaux), v.refaire);
       const Y = x => 6 + (maxi - x) / (maxi - mini) * (bas - 12);
@@ -106,11 +108,32 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
         marques += `<path class="${gagne ? "t-gagne" : "t-perd"}" d="M${f(x1)} ${f(Y(t.entree.prix))}L${f(x2)} ${f(y)}"/>` + triangle(x1, Y(t.entree.prix), t.entree.sens)
           + `<circle class="m-sortie${gagne ? "" : " perdu"}" cx="${f(x2)}" cy="${f(y)}" r="5"/><text class="t-note halo fort" ${place} y="${f(yt)}">${txt(t.texte)}</text>`;
       }
-      const cote = {};       // plusieurs repères sur la même bougie : ils s'éloignent l'un de l'autre
+      // Repères au bord des bougies. S'ils se touchent, ils s'éloignent l'un de l'autre ; deux points voisins, eux, restent côte à côte.
+      const poses = [], placer = (k, sens, r) => {
+        const x = X(k);
+        let y = Y(b[k][sens > 0 ? c.bas : c.haut]) + sens * (r + 6.5);
+        while (poses.some(q => Math.abs(q.x - x) < (r + q.r > 10 ? r + q.r : 1) && Math.abs(q.y - y) < r + q.r)) y += sens;
+        poses.push({x, y, r});
+        return y;
+      };
+      // Étapes franchies : leur numéro, avec la zone et le niveau qui vont avec. En gris, celles que le bot a abandonnées.
+      for (const q of v.etapes || []) {
+        const x2 = X(Math.max(0, rangDe(undefined, q.t))), x1 = d => Math.max(gauche, X(rangDe(d)));
+        if (q.sort !== "abandon") {
+          if (q.zone) zones += zoneDe(x1(q.zone.d), x2 + l / 2, q.zone.haut, q.zone.bas, "z-signal");
+          marques += q.niveaux.map(m => `<path class="l-niveau" d="M${f(x1(m.d ?? q.depart))} ${f(Y(m.prix))}H${f(Math.max(gauche, X(rangDe(undefined, m.t))) + l / 2)}"/>`).join("");
+        }
+        for (const e of q.pas) {
+          const k = rangDe(e.d, e.t);
+          if (!b[k]) continue;
+          const y = placer(k, q.sens, 8.5);
+          marques += `<g class="m-etape ${q.sort}"><circle cx="${f(X(k))}" cy="${f(y)}" r="7.5"/><text x="${f(X(k))}" y="${f(y + 4)}" text-anchor="middle">${e.n}</text></g>`;
+        }
+      }
       for (const e of v.signaux) {
-        const k = Math.floor(e.t) - 1 - v.premier, x = b[k];
-        if (!x) continue;
-        const sens = e.sens || 1, place = `${k} ${sens}`, y = Y(x[sens > 0 ? c.bas : c.haut]) + sens * (11 + 9 * (cote[place] = (cote[place] ?? -1) + 1));
+        const k = Math.floor(e.t) - 1 - v.premier;
+        if (!b[k]) continue;
+        const y = placer(k, e.sens || 1, 4.5);
         marques += e.garde ? `<circle class="m-condition" cx="${f(X(k))}" cy="${f(y)}" r="3.6"/>` : `<path class="m-ecarte" d="M${f(X(k) - 3)} ${f(y - 3)}l6 6m0-6l-6 6"/>`;
       }
       // Sur téléphone, les prix du quadrillage se lisent par-dessus les bougies
@@ -118,6 +141,8 @@ export function creerScene(zone, {c, minutes, volets, prix, depart = "Début du 
       if (p) {
         const x1 = ou(p.depuis), x2 = X(n - 1) + l / 2, bord = fin;
         if (p.ouvert) zones += zoneDe(x1, x2, p.entree, p.objectif, "z-gain") + zoneDe(x1, x2, p.entree, p.depart, "z-perte");
+        // L'objectif vise une liquidité : un pointillé le relie au sommet ou au creux d'où elle vient
+        if (p.cible?.rang) marques += `<path class="l-niveau visee" d="M${f(Math.max(gauche, X(rangDe(p.cible.date))))} ${f(Y(p.objectif))}H${f(x1)}"/>`;
         const stop = p.stops.map(([t, y], i) => `${i ? "H" + f(Math.max(x1, ou(t))) + "V" : "M" + f(x1) + " "}${f(Y(y))}`).join("") + `H${bord}`;
         marques += `<path class="l-objectif${p.ouvert ? "" : " prevu"}" d="M${f(x1)} ${f(Y(p.objectif))}H${bord}"/><path class="l-stop${p.ouvert ? "" : " prevu"}" d="${stop}"/><path class="${p.ouvert ? "l-entree" : "l-ordre"}" d="M${f(x1)} ${f(Y(p.entree))}H${bord}"/>`
           + (p.ouvert ? triangle(x1, Y(p.entree), p.sens) : "") + p.partiels.map(([t, y]) => `<circle class="m-partiel" cx="${f(ou(t))}" cy="${f(Y(y))}" r="4.5"/>`).join("");

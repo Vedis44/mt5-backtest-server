@@ -10,6 +10,9 @@
       4. sans erreur, remplace la version utilisée dans C:\MT5\MQL5\Experts\Projet.
     Si la compilation échoue, l'ancienne version reste en place.
 
+    Un script, comme CairnNews qui copie le calendrier des news, va dans le dossier
+    Scripts\Projet : MetaTrader ne lance pas un script rangé avec les robots.
+
     Le robot du direct, CairnDirect, est aussi copié dans le MetaTrader de chaque
     compte préparé avec Preparer-Compte.ps1.
 
@@ -29,12 +32,9 @@ $ErrorActionPreference = 'Stop'
 # --- Chemins fixes du projet -------------------------------------------
 $DossierDepot = 'C:\mt5-backtest-server'
 $MetaEditor   = 'C:\MT5\metaeditor64.exe'
-$DossierEssai = 'C:\MT5\MQL5\Experts\Projet-essai'      # vidé et rempli à chaque compilation
-$DossierCible = 'C:\MT5\MQL5\Experts\Projet'
+$DossierMql   = 'C:\MT5\MQL5'                           # les programmes vont dans Experts\Projet ou Scripts\Projet
 $Comptes      = 'C:\MT5-demo', 'C:\MT5-reel'            # MetaTrader des comptes suivis en direct, s'ils existent
 $RobotDirect  = 'CairnDirect'
-
-New-Item -ItemType Directory -Path $DossierCible -Force | Out-Null
 
 $Robots = Get-ChildItem -Path (Join-Path $DossierDepot 'experts') -Filter '*.mq5' -Recurse
 if (-not $Robots) {
@@ -44,6 +44,11 @@ if (-not $Robots) {
 
 $Echecs = 0
 foreach ($Robot in $Robots) {
+    # Un script commence par OnStart, un robot n'en a pas
+    $Famille      = if (Select-String -LiteralPath $Robot.FullName -Pattern '^\s*void\s+OnStart\s*\(' -Quiet) { 'Scripts' } else { 'Experts' }
+    $DossierCible = Join-Path $DossierMql "$Famille\Projet"
+    $DossierEssai = Join-Path $DossierMql "$Famille\Projet-essai"      # vidé et rempli à chaque compilation
+
     # 1. Copie du robot et de ses fichiers communs dans le dossier d'essai
     if (Test-Path -LiteralPath $DossierEssai) { Remove-Item -LiteralPath $DossierEssai -Recurse -Force }
     New-Item -ItemType Directory -Path $DossierEssai | Out-Null
@@ -78,6 +83,7 @@ foreach ($Robot in $Robots) {
 
     # 4. Mise en place : le robot compilé et ses sources, que Cairn compare à celles du dépôt
     $Nouveaux = @($Compile) + @($Sources | ForEach-Object { Join-Path $DossierEssai $_.Name })
+    New-Item -ItemType Directory -Path $DossierCible -Force | Out-Null
     Copy-Item -LiteralPath $Nouveaux -Destination $DossierCible -Force
     Write-Host ("[OK]     {0} : {1}" -f $Robot.Name, $Resultat)
 
@@ -96,7 +102,10 @@ foreach ($Robot in $Robots) {
         }
     }
 }
-if (Test-Path -LiteralPath $DossierEssai) { Remove-Item -LiteralPath $DossierEssai -Recurse -Force }
+foreach ($Famille in 'Experts', 'Scripts') {
+    $DossierEssai = Join-Path $DossierMql "$Famille\Projet-essai"
+    if (Test-Path -LiteralPath $DossierEssai) { Remove-Item -LiteralPath $DossierEssai -Recurse -Force }
+}
 
 if ($Echecs -gt 0) {
     # Code de sortie 1, sans tout arrêter : une mise à jour en cours va jusqu'au bout, puis prévient

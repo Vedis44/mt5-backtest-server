@@ -6,6 +6,8 @@ rejeu.py appelle etudier() quand le journal est découpé, et range le résultat
     situations     nombre de bougies passées dans chaque situation (il cherche, il attend, il est en position...)
     achat, vente   nombre de bougies étudiées pour chaque combinaison de vérifications réussies
     evenements     nombre de signaux, d'ordres, de refus et de sorties, avec leur raison
+    etapes         stratégies par étapes : nombre de suites arrivées à l'étape 1, à l'étape 2, etc.
+    soldes         signaux écartés parce que la position était trop petite : [solde qui suffisait à la moitié, à tous]
     trades         pour chaque trade, dans l'ordre des sorties : [perte prévue en euros, meilleur moment, pire moment].
                    Ces moments sont comptés en fois le risque : 0 à l'entrée, -1 au stop de départ.
 """
@@ -42,7 +44,25 @@ def etudier(index, bougies):
     raison = lambda e: f":{e['raison']}" if "raison" in e else ""
     return {"situations": situations, "achat": achat, "vente": vente,
             "evenements": Counter(e["q"] + raison(e) for e in index["evenements"]),
+            "etapes": etapes_franchies(index["evenements"]),
+            "soldes": soldes_voulus(index["evenements"]),
             "trades": [[round(t["risque"], 2), round(t["mieux"], 2), round(t["pire"], 2)] for t in trades]}
+
+
+def etapes_franchies(evenements):
+    """Une suite d'étapes se reconnaît à son sens et à sa première bougie : elle peut s'interrompre, puis reprendre."""
+    loin = {}
+    for e in evenements:
+        if e["q"] == "etape":
+            suite = e["sens"], e.get("depart")
+            loin[suite] = max(loin.get(suite, 0), e["faites"])
+    return [sum(n > k for n in loin.values()) for k in range(max(loin.values(), default=0))]
+
+
+def soldes_voulus(evenements):
+    """None si aucun signal n'a été écarté pour cette raison, ou si le journal vient d'un robot plus ancien."""
+    l = sorted(e["solde"] for e in evenements if e["q"] == "petit" and e.get("solde"))
+    return [l[(len(l) - 1) // 2], l[-1]] if l else None
 
 
 def trades_du_journal(evenements):

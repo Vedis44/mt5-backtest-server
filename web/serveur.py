@@ -12,6 +12,7 @@ Variables facultatives : WEB_ADRESSE (127.0.0.1 par défaut), WEB_PORT (8080), M
 MT5_DEMO (C:\MT5-demo, pour le compte démo).
 """
 
+import copy
 import itertools
 import mimetypes
 import os
@@ -27,8 +28,12 @@ import analyse
 import base
 import direct
 import etude
+import importation
 import moteur
+import notifier
 import reglages
+import releve
+import strategie
 import surprise
 import utilisateurs
 
@@ -88,12 +93,14 @@ def entetes(reponse):
 
 
 @app.errorhandler(reglages.ReglageInvalide)
+@app.errorhandler(strategie.StrategieInvalide)
 def reglage_invalide(e):
     return jsonify(erreur=str(e)), 400
 
 
 @app.errorhandler(direct.Refus)
-def direct_refuse(e):
+@app.errorhandler(notifier.Refus)
+def demande_refusee(e):
     return jsonify(erreur=str(e)), 409
 
 
@@ -206,6 +213,8 @@ def retirer_acces(nom):
     if nom == g.nom:
         return jsonify(erreur="Vous ne pouvez pas retirer votre propre accès."), 400
     utilisateurs.supprimer(nom)
+    notifier.retirer(nom)
+    base.regler_reperes(nom, {})
     return jsonify(ok=True)
 
 
@@ -222,6 +231,10 @@ def nom_valide(d):
     return str(d.get("nom", "")).strip()[:50] or "Sans nom"
 
 
+def notes_valides(d, sinon):
+    return str(d.get("notes", sinon))[:5000]
+
+
 def bot_ou_404(ident):
     return base.bot(ident) or abort(404)
 
@@ -235,25 +248,40 @@ def bot_modifiable(ident):
 
 @app.get("/api/definition")
 def definition():
-    return jsonify(reglages.DEFINITION)
+    return jsonify({**reglages.DEFINITION, "strategie": strategie.DEFINITION})
 
 
 @app.get("/api/etat")
 def etat():
-    return jsonify(nom=g.nom, admin=g.admin, surprise=surprise.empreinte(), bots=base.bots(), tests=base.tests(), idees=base.idees(), message=moteur.etat["message"],
-                   robot=moteur.etat_robot(), direct=direct.bref())
+    return jsonify(nom=g.nom, admin=g.admin, reperes={**reglages.DEFINITION["criteres"], **base.reperes(g.nom)}, surprise=surprise.empreinte(), bots=base.bots(), strategies=base.strategies(), tests=base.tests(),
+                   idees=base.idees(), message=moteur.etat["message"], robot=moteur.etat_robot(), direct=direct.bref())
+
+
+@app.put("/api/reperes")
+def regler_reperes():
+    """Les repères de lecture de cette personne. Une demande vide remet ceux de départ."""
+    d = corps()
+    base.regler_reperes(g.nom, {f["k"]: reglages.verifier_valeur(f, d.get(f["k"])) for f in reglages.DEFINITION["reperes"]} if d else {})
+    return jsonify(ok=True)
+
+
+def strategie_suivie(d, sinon=""):
+    """La stratégie de « Mes stratégies » que suit un bot. Si elle a été supprimée entre-temps, le bot garde ses règles et n'en suit plus."""
+    ident = str(d.get("strategie", sinon))
+    return ident if base.strategie(ident) else ""
 
 
 @app.post("/api/bots")
 def creer_bot():
     d = corps()
-    return jsonify(id=base.creer_bot(nom_valide(d), reglages.verifier(d.get("params", {})), g.nom))
+    return jsonify(id=base.creer_bot(nom_valide(d), reglages.verifier(d.get("params", {}), brouillon=True), g.nom, notes_valides(d, ""), strategie_suivie(d)))
 
 
 @app.put("/api/bots/<ident>")
 def modifier_bot(ident):
     b, d = bot_modifiable(ident), corps()
-    base.modifier_bot(ident, nom_valide(d), reglages.verifier(d.get("params", {})), str(d.get("notes", b["notes"]))[:5000])
+    base.modifier_bot(ident, nom_valide(d), reglages.verifier(d.get("params", {}), brouillon=True), notes_valides(d, b["notes"]),
+                      strategie_suivie(d, b["strategie"]))
     return jsonify(ok=True)
 
 
@@ -275,6 +303,7 @@ def supprimer_bot(ident):
 def lancer(ident):
     """Lance un ou plusieurs tests avec les réglages enregistrés du bot."""
     params, d = bot_modifiable(ident)["params"], corps()
+    reglages.verifier(params)              # une stratégie en cours d'écriture s'enregistre, mais ne se teste pas encore
     try:
         du, au = date.fromisoformat(d["du"]), date.fromisoformat(d["au"])
         depot, levier, modele = int(d["depot"]), int(d["levier"]), int(d["modele"])
@@ -319,6 +348,18 @@ def lancer(ident):
     return jsonify(lot=lot, nombre=len(liste))
 
 
+def reglage_vise(params, cle):
+    """
+    Le réglage désigné par une clé : (dictionnaire qui le contient, son nom dedans, sa description), ou None s'il n'est pas un nombre.
+    « recette.etapes.0.blocs.1.x » désigne le réglage d'un bloc, dans une stratégie par étapes.
+    """
+    if cle.startswith("recette.") and params["setup"] == "etapes":
+        vise = strategie.reglage(params["recette"], cle.removeprefix("recette."))
+    else:
+        vise = (params, cle, reglages.CHAMPS[cle]) if cle in reglages.CHAMPS else None
+    return vise if vise and "min" in vise[2] else None
+
+
 def variantes(demandes, params, config):
     """demandes : [{"k": réglage, "valeurs": [...]}], une ou deux fois. Deux réglages : toutes les combinaisons."""
     demandes = demandes or []
@@ -326,13 +367,14 @@ def variantes(demandes, params, config):
         raise reglages.ReglageInvalide("Deux réglages au plus.")
     axes = []
     for v in demandes:
-        champ = reglages.CHAMPS.get(v.get("k")) if isinstance(v, dict) else None
-        valeurs = v.get("valeurs") if champ and champ["t"] == "n" else None
+        cle = str(v.get("k")) if isinstance(v, dict) else ""
+        vise = reglage_vise(params, cle)
+        valeurs = v.get("valeurs") if vise else None
         if not isinstance(valeurs, list) or not 1 <= len(valeurs) <= MAX_VARIANTES:
             raise reglages.ReglageInvalide(f"Indiquez de 1 à {MAX_VARIANTES} valeurs à essayer.")
         for x in valeurs:                       # une valeur hors limites est signalée tout de suite
-            reglages.verifier_valeur(champ, x)
-        axes.append((champ["k"], list(dict.fromkeys(valeurs))))
+            strategie.valeur(vise[2], x, "Valeurs à essayer")
+        axes.append((cle, list(dict.fromkeys(valeurs))))
     if not axes:
         return []
     cles = [k for k, _ in axes]
@@ -344,11 +386,14 @@ def variantes(demandes, params, config):
     config = {**config, "varie": cles[0], **({"varie2": cles[1]} if len(cles) > 1 else {})}
     liste = []
     for c in combinaisons:
-        essai = dict(zip(cles, c))
-        if all(params[k] == x for k, x in essai.items()):
+        essai = copy.deepcopy(params)
+        for cle, x in zip(cles, c):
+            dedans, nom, _ = reglage_vise(essai, cle)
+            dedans[nom] = x
+        if essai == params:
             continue                            # déjà testé : ce sont les réglages du bot
         try:
-            liste.append(("variante", reglages.verifier({**params, **essai}), config))
+            liste.append(("variante", reglages.verifier(essai), config))
         except reglages.ReglageInvalide:
             if len(cles) == 1:
                 raise                           # à deux réglages, une combinaison impossible reste vide
@@ -368,21 +413,24 @@ def detail(ident):
     return jsonify(t)
 
 
-@app.get("/api/tests/<ident>/trades.csv")
-def exporter(ident):
-    """Liste des trades pour Excel en français : point-virgule et virgule décimale."""
-    t = base.test(ident) or abort(404)
+def trades_pour_excel(ident, liste, suivi):
+    """Pour Excel en français : point-virgule et virgule décimale. suivi : la partie « trades » de l'étude (voir etude.py), ou []."""
     fr = lambda x: str(x).replace(".", ",")
-    # Trois dernières colonnes : en fois le risque de départ (−1 = le stop), si le test a un journal
-    suivi = (etude.lire(moteur.RAPPORTS / t["id"]) or {}).get("trades", [])
+    # Trois dernières colonnes : en fois le risque de départ (−1 = le stop), si le journal les donne
     lignes = ["Ouvert le;Fermé le;Sens;Lots;Entrée;Stop;Objectif;Sortie;Raison;Résultat;Fois le risque;Meilleur moment;Pire moment"]
-    for i, x in enumerate(t["liste"] or []):
+    for i, x in enumerate(liste or []):
         perte, mieux, pire = suivi[i] if i < len(suivi) else (0, "", "")
         lignes.append(";".join([x["ouvert"], x["ferme"], x["sens"], fr(x["lots"]), fr(x["entree"]), fr(x.get("stop", "")),
                                 fr(x.get("objectif", "")), fr(x["sortie"]), x.get("raison", ""), fr(x["gain"]),
                                 fr(round(x["gain"] / perte, 2)) if perte else "", fr(mieux), fr(pire)]))
     return Response("\ufeff" + "\r\n".join(lignes), mimetype="text/csv",
-                    headers={"Content-Disposition": f"attachment; filename=trades-{t['id']}.csv"})
+                    headers={"Content-Disposition": f"attachment; filename=trades-{ident}.csv"})
+
+
+@app.get("/api/tests/<ident>/trades.csv")
+def exporter(ident):
+    t = base.test(ident) or abort(404)
+    return trades_pour_excel(ident, t["liste"], (etude.lire(moteur.RAPPORTS / t["id"]) or {}).get("trades", []))
 
 
 @app.get("/api/tests/<ident>/trades/<int:rang>")
@@ -447,6 +495,17 @@ def service_modifiable(ident):
     return s
 
 
+def noter(quoi):
+    """Qui a demandé quoi, à relire en bas du journal de la page."""
+    base.noter_activite(g.nom, quoi)
+
+
+NOMS_COMPTES = {"demo": "compte démo", "reel": "compte réel"}
+DEMANDES = {"marche": "a remis {} en marche", "pause": "a mis {} en pause", "fin": "a arrêté {}, après son trade en cours", "fermer": "a arrêté {}, trade fermé tout de suite",
+            "fermertrade": "a fermé le trade de {}", "proteger": "a protégé le trade de {}"}
+SUR_COMPTE = {"ouvrir": "a ouvert le MetaTrader du {}", "fermer": "a fermé le MetaTrader du {}", "relancer": "a relancé le MetaTrader du {}", "relier": "a relié le {}, numéro {}"}
+
+
 @app.get("/api/direct")
 def en_direct():
     return jsonify(direct.liste())
@@ -455,7 +514,9 @@ def en_direct():
 @app.post("/api/direct/<nom>")
 def commander_compte(nom):
     reserve_admin()
-    direct.commander(nom, corps(), g.nom)
+    d = corps()
+    direct.commander(nom, d, g.nom)
+    noter(SUR_COMPTE[d["action"]].format(NOMS_COMPTES[nom], d.get("numero")))
     return jsonify(ok=True)
 
 
@@ -468,13 +529,17 @@ def symboles_du_courtier(nom):
 def tout_fermer(nom):
     """Arrêt d'urgence, ouvert à tous : il ne fait que fermer les trades des bots et les arrêter."""
     direct.fermer_tout(nom)
+    noter(f"a fermé tous les trades et arrêté tous les bots du {NOMS_COMPTES[nom]}")
     return jsonify(ok=True)
 
 
 @app.post("/api/bots/<ident>/service")
 def mettre_en_service(ident):
     b, d = bot_modifiable(ident), corps()
-    return jsonify(id=direct.mettre_en_service(str(d.get("compte")), b, str(d.get("symbole", "")).strip(), g.nom))
+    compte, symbole = str(d.get("compte")), str(d.get("symbole", "")).strip()
+    neuf = direct.mettre_en_service(compte, b, symbole, g.nom)
+    noter(f"a mis « {b['nom']} » en service sur {symbole}, {NOMS_COMPTES[compte]}")
+    return jsonify(id=neuf)
 
 
 @app.get("/api/services/<ident>")
@@ -482,16 +547,177 @@ def suivre_service(ident):
     return jsonify(direct.suivre(service_ou_404(ident), request.args.get("depuis", 0, int), request.args.get("evenements", 0, int)))
 
 
+@app.get("/api/services/<ident>/rapport")
+def releve_du_service(ident):
+    """Les mêmes données que /api/tests/<ident> : la page affiche le même rapport et la même analyse."""
+    return jsonify(releve.lire(service_ou_404(ident)))
+
+
+@app.get("/api/services/<ident>/trades.csv")
+def exporter_service(ident):
+    r = releve.lire(service_ou_404(ident))
+    return trades_pour_excel(ident, r["liste"], (r["etude"] or {}).get("trades", []))
+
+
+@app.get("/api/services/<ident>/trades/<int:rang>")
+def bougies_du_trade_en_direct(ident, rang):
+    s = service_ou_404(ident)
+    liste = releve.lire(s)["liste"]
+    if rang >= len(liste):
+        abort(404)
+    return jsonify(bougies=analyse.bougies(direct.COMPTES[s["compte"]].fichier_journal(ident), liste[rang]["ouvert"], liste[rang]["ferme"]))
+
+
 @app.put("/api/services/<ident>")
 def demander_au_service(ident):
-    direct.demander(service_modifiable(ident), str(corps().get("consigne")))
+    s, d = service_modifiable(ident), corps()
+    demande = str(d.get("consigne"))
+    if demande in direct.GESTES:
+        direct.demander_geste(s, demande, d.get("position"))
+    else:
+        direct.demander(s, demande)
+    noter(DEMANDES[demande].format(f"« {s['nom']} »"))
     return jsonify(ok=True)
 
 
 @app.delete("/api/services/<ident>")
 def supprimer_service(ident):
-    direct.supprimer(service_modifiable(ident))
+    s = service_modifiable(ident)
+    direct.supprimer(s)
+    releve.oublier(ident)
+    noter(f"a retiré « {s['nom']} » de la liste, avec ses trades")
     return jsonify(ok=True)
+
+
+@app.get("/api/direct/<nom>/annonces")
+def annonces(nom):
+    return jsonify(annonces=direct.compte(nom).annonces())
+
+
+@app.get("/api/journal")
+def journal():
+    """Les trades finis de tous les bots en direct, et ce que chacun a demandé."""
+    return jsonify(trades=direct.trades()[:2000], activite=base.activite(200))
+
+
+@app.get("/api/journal/trades-<nom>.csv")
+def exporter_journal(nom):
+    """Tous les trades d'un compte, pour Excel en français : point-virgule et virgule décimale."""
+    if nom not in direct.COMPTES:
+        abort(404)
+    fr = lambda x: f"{x:.10g}".replace(".", ",")
+    propre = lambda x: re.sub(r'[;"\r\n]', " ", x).lstrip("=+-@")          # un nom de bot ne doit pas devenir une formule
+    lignes = ["Bot;Symbole;Sens;Lots;Ouvert le;Entrée;Stop;Objectif;Fermé le;Sortie;Raison;Résultat;Devise"]
+    for t in direct.trades(nom):
+        lignes.append(";".join([propre(t["nom"]), propre(t["symbole"]), "achat" if t["sens"] > 0 else "vente", fr(t["lots"]), releve.heure(t["du"]), fr(t["entree"]), fr(t["stop"]), fr(t["objectif"]),
+                                releve.heure(t["au"]), fr(t["sortie"]), str(t["raison"]), fr(t["gain"]), t["devise"]]))
+    return Response("\ufeff" + "\r\n".join(lignes), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename=trades-{nom}.csv"})
+
+
+# ---------------------------------------------------------------------------
+# Alertes sur Discord : voir notifier.py
+# ---------------------------------------------------------------------------
+
+@app.get("/api/alertes")
+def voir_alertes():
+    return jsonify(notifier.reglages_de(g.nom))
+
+
+@app.put("/api/alertes")
+def regler_alertes():
+    d = corps()
+    notifier.regler(g.nom, str(d.get("adresse") or ""), d)
+    return jsonify(ok=True)
+
+
+@app.post("/api/alertes/essai")
+def essayer_alertes():
+    notifier.essayer(g.nom)
+    return jsonify(ok=True)
+
+
+@app.delete("/api/alertes")
+def retirer_alertes():
+    notifier.retirer(g.nom)
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
+# « Mes stratégies » : des règles gardées à part, à donner ensuite à un ou plusieurs bots. Chaque bot en reçoit une copie.
+# ---------------------------------------------------------------------------
+
+def strategie_ou_404(ident):
+    return base.strategie(ident) or abort(404)
+
+
+def strategie_modifiable(ident):
+    s = strategie_ou_404(ident)
+    if s["auteur"] != g.nom and not g.admin:
+        abort(403)
+    return s
+
+
+@app.post("/api/strategies")
+def creer_strategie():
+    d = corps()
+    return jsonify(id=base.creer_strategie(nom_valide(d), reglages.verifier(d.get("params", {}), brouillon=True), g.nom, notes_valides(d, "")))
+
+
+@app.put("/api/strategies/<ident>")
+def modifier_strategie(ident):
+    s, d = strategie_modifiable(ident), corps()
+    base.modifier_strategie(ident, nom_valide(d), reglages.verifier(d.get("params", {}), brouillon=True), notes_valides(d, s["notes"]))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/strategies/<ident>")
+def supprimer_strategie(ident):
+    strategie_modifiable(ident)
+    base.supprimer_strategie(ident)
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Stratégies par étapes : import d'un fichier écrit par une IA, et export. Voir importation.py
+# ---------------------------------------------------------------------------
+
+def telecharger(texte, nom, sorte):
+    return Response(texte, mimetype=sorte, headers={"Content-Disposition": f"attachment; filename={nom}"})
+
+
+@app.get("/api/strategie/consigne")
+def consigne():
+    """Le texte à donner à l'IA avec la stratégie. ?fichier=1 le télécharge."""
+    texte = importation.consigne()
+    if request.args.get("fichier"):
+        return telecharger("\ufeff" + texte.replace("\n", "\r\n"), "texte-pour-votre-ia.txt", "text/plain")
+    return jsonify(texte=texte)
+
+
+@app.post("/api/strategie/lire")
+def lire_strategie():
+    try:
+        return jsonify(importation.lire(str(corps().get("texte", ""))))
+    except importation.ImportRefuse as e:
+        return jsonify(strategies=[], illisibles=0, message=str(e), correction=e.correction)
+
+
+def fichier_strategie(x):
+    """x : un bot, ou une de « Mes stratégies ». Cairn et une IA savent relire ce fichier."""
+    if x["params"]["setup"] != "etapes":
+        abort(404)
+    nom = importation.simple(x["nom"]).replace(" ", "-") or "sans-nom"
+    return telecharger(importation.exporter(x["nom"], x["params"]), f"strategie-{nom}.json", "application/json")
+
+
+@app.get("/api/bots/<ident>/strategie.json")
+def exporter_strategie(ident):
+    return fichier_strategie(bot_ou_404(ident))
+
+
+@app.get("/api/strategies/<ident>/strategie.json")
+def exporter_strategie_gardee(ident):
+    return fichier_strategie(strategie_ou_404(ident))
 
 
 # ---------------------------------------------------------------------------
@@ -629,5 +855,6 @@ if __name__ == "__main__":
     adresse, port = os.getenv("WEB_ADRESSE", "127.0.0.1"), int(os.getenv("WEB_PORT", "8080"))
     moteur.demarrer()
     direct.demarrer()
+    notifier.demarrer()
     print(f"Cairn : http://{adresse}:{port}  (Ctrl+C pour arrêter)")
     serve(app, host=adresse, port=port, threads=6)

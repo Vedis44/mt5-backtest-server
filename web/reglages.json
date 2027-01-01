@@ -1,14 +1,28 @@
 {
-"atelier": {"id": "mt5", "nom": "Cairn MT5", "version": "8.1", "resume": "Testez-les sur les prix passés, puis regardez-les agir sur un compte démo.", "depot": 10000},
+"atelier": {"id": "mt5", "nom": "Cairn MT5", "version": "9", "resume": "Testez-les sur les prix passés, puis regardez-les agir sur un compte démo.", "depot": 10000},
 "criteres": {"trades": 100, "facteur": 1.3, "baisse": 15, "facteurVerif": 1.1},
+"reperes": [
+  {"k": "trades", "l": "Nombre de trades, au moins", "t": "n", "min": 10, "max": 2000, "pas": 1, "h": "En dessous, le hasard peut suffire à expliquer un résultat."},
+  {"k": "facteur", "l": "Facteur de profit, au moins", "t": "n", "min": 1, "max": 10, "pas": 0.05, "h": "Ce que le bot gagne pour 1 € perdu."},
+  {"k": "baisse", "l": "Baisse maximale, en %", "t": "n", "min": 1, "max": 100, "pas": 0.5, "h": "Le plus gros recul du capital que vous accepteriez de vivre."},
+  {"k": "facteurVerif", "l": "Facteur de profit sur la période jamais vue, au moins", "t": "n", "min": 1, "max": 10, "pas": 0.05, "h": "Un peu plus bas que le premier : le bot n'a pas été réglé sur ces prix."}
+],
 "regles": {
   "repli": "Achat : la moyenne rapide est au-dessus de la lente et monte, le prix clôture au-dessus des deux. Un ordre attend sur la moyenne rapide. Stop sous le plus bas récent.",
   "fvg": "Achat : le plus bas de la 3e bougie est au-dessus du plus haut de la 1re. Un ordre attend au bord de ce vide, au premier retour seulement. Stop de l'autre côté du vide.",
   "zones": "Achat : la zone est la dernière bougie avant une forte bougie haussière. Un ordre attend en haut de la zone, au premier retour seulement. Stop sous la zone.",
   "rsi": "Achat : le RSI repasse au-dessus du seuil bas. Entrée immédiate à la clôture de la bougie. Stop sous le plus bas récent.",
   "niveaux": "Rebond, à l'achat : le prix touche un ancien creux et clôture en hausse au-dessus. Cassure : première clôture au-dessus d'un ancien sommet. Entrée immédiate. Stop sous le plus bas récent.",
-  "perso": "Achat : le bot entre quand toutes les conditions cochées ci-dessous sont réunies, sur des bougies fermées. Stop sous le plus bas récent."
+  "perso": "Achat : le bot entre quand toutes les conditions cochées ci-dessous sont réunies, sur des bougies fermées. Stop sous le plus bas récent.",
+  "etapes": "Achat : le contexte est bon, le prix est revenu dans la zone, puis les étapes du déclencheur se produisent dans l'ordre. Tout est lu sur des bougies fermées."
 },
+"refus": {"10004": "Le prix a changé entre-temps", "10006": "Le courtier a refusé l'ordre", "10012": "Le courtier n'a pas répondu à temps",
+  "10014": "Taille de position refusée", "10015": "Prix refusé", "10016": "Stop ou objectif trop proche du prix",
+  "10017": "Trading interdit sur ce compte ou ce symbole", "10018": "Marché fermé", "10019": "Pas assez d'argent pour garantir la position",
+  "10020": "Le prix a changé entre-temps", "10021": "Aucun prix disponible", "10024": "Trop de demandes à la suite",
+  "10026": "Le courtier interdit les robots sur ce compte", "10027": "Le bouton « Algo Trading » de MetaTrader est éteint", "10030": "Façon d'exécuter l'ordre refusée par le courtier",
+  "10031": "Connexion au courtier perdue", "10033": "Trop d'ordres en attente sur ce compte", "10034": "Volume maximal atteint sur ce symbole",
+  "10044": "Le courtier n'accepte plus que des fermetures sur ce symbole"},
 "questions": [
   {"k": "idee", "l": "L'idée en une ou deux phrases", "h": "Pourquoi cette stratégie devrait gagner.", "requis": 1},
   {"k": "marche", "l": "Marchés et durée des bougies", "h": "Un ou plusieurs symboles de MetaTrader, et la durée d'une bougie.", "requis": 1},
@@ -26,9 +40,108 @@
   {"id": "zones", "n": "Supply et demand", "d": "Le bot repère la dernière bougie avant un fort départ et entre au premier retour sur cette zone.", "r": {"setup": "zones"}},
   {"id": "rsi", "n": "RSI", "d": "Le RSI mesure la vitesse du mouvement. Le bot entre quand il ressort d’une zone extrême.", "r": {"setup": "rsi"}},
   {"id": "niveaux", "n": "Supports et résistances", "d": "Le bot joue le rebond sur un ancien creux ou sommet, ou sa cassure.", "r": {"setup": "niveaux"}},
-  {"id": "perso", "n": "Stratégie personnelle", "d": "Vous cochez vos propres conditions : moyennes, RSI, MACD, Bollinger, cassure ou figure en bougies. Le bot entre quand elles sont toutes réunies.", "r": {"setup": "perso"}},
-  {"id": "origine", "n": "Repli de tendance, sans levier", "d": "Achats seulement, position limitée au capital, risque de 1 % et objectif à deux fois le risque. C'est la configuration de référence de Cairn.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}}
+  {"id": "perso", "n": "Conditions à cocher", "d": "Vous cochez vos conditions parmi sept : moyennes, RSI, MACD, Bollinger, cassure ou figure en bougies. Le bot entre quand elles sont toutes réunies.", "r": {"setup": "perso"}},
+  {"id": "origine", "n": "Repli de tendance, sans levier", "d": "Achats seulement, position limitée au capital, risque de 1 % et objectif à deux fois le risque. C'est la configuration de référence de Cairn.", "r": {"sens": "achats", "stopUnite": "pct", "stopMin": 1, "stopMax": 4, "marge": 0.1, "risque": 1, "plafond": true, "expiration": 3, "pjour": false, "pbaisse": false, "horaire": false, "vendredi": false}},
+  {"id": "sweep", "n": "Sweep de liquidités", "d": "Tendance lue en 4 heures, entrée en 15 minutes. Le prix revient sur le plus bas ou le plus haut de la veille, va chercher les stops derrière un creux ou un sommet, puis repart. Un ou deux trades par mois.",
+   "choix": ["support", "tendance", "creux", "objectif"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "M15", "risque": 0.5, "maxJour": 4, "ratio": 2, "stopMin": 0.5, "stopMax": 6, "neutre": true, "neutreR": 1, "horaire": false, "news": true,
+    "recette": {
+     "contexte": [{"bloc": "prix_moyenne", "duree": "H4", "m1": 20, "m2": 50, "m3": 200}, {"bloc": "macd_cote", "duree": "H4", "depuis": 3}],
+     "zones": [{"bloc": "zone_veille", "duree": "D1", "n": 1}, {"bloc": "zone_meche", "duree": "H4"}], "attente": 16,
+     "etapes": [{"blocs": [{"bloc": "balayage", "force": 5}]}, {"mode": "une", "blocs": [{"bloc": "meche", "x": 2}, {"bloc": "rsi_divergence"}, {"bloc": "rsi_repasse", "seuil": 40}]}, {"blocs": [{"bloc": "cassure_pivot", "force": 1}]}], "delai": 16,
+     "stop": {"bloc": "stop_meche"}, "objectif": {"bloc": "cible_liquidite", "rang": 2}}}},
+  {"id": "swing-pullback", "n": "Swing : pullback", "d": "Une tendance nette en bougies de 1 jour. Le prix revient sur sa moyenne 20, puis une bougie confirme qu'il repart. Quelques trades par an.",
+   "choix": ["stop-swing", "objectif-swing"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "D1", "risque": 0.5, "maxJour": 2, "ratio": 2, "stopMin": 0.5, "stopMax": 6, "pjourV": 1.5, "psemaine": true, "psemaineV": 3, "pbaisseV": 6, "horaire": false, "vendredi": false,
+    "recette": {
+     "contexte": [{"bloc": "moyennes", "rapide": 20, "milieu": 50, "lente": 200}, {"bloc": "rsi", "mini": 40, "maxi": 65}],
+     "etapes": [{"blocs": [{"bloc": "touche_moyenne", "periode": 20}]}, {"blocs": [{"bloc": "bougie", "sorte": "depasse"}]}], "delai": 5,
+     "stop": {"bloc": "stop_pivot", "force": 3}, "objectif": {"bloc": "cible_liquidite", "rang": 2}}}},
+  {"id": "swing-breakout", "n": "Swing : breakout de range", "d": "Le prix sort de ses 20 dernières bougies de 1 jour, avec un volume au-dessus de l'habitude. Quelques trades par an.",
+   "choix": ["stop-range", "objectif-swing"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "D1", "risque": 0.5, "maxJour": 2, "ratio": 2, "stopMin": 0.5, "stopMax": 10, "pjourV": 1.5, "psemaine": true, "psemaineV": 3, "pbaisseV": 6, "horaire": false, "vendredi": false,
+    "recette": {
+     "etapes": [{"blocs": [{"bloc": "cassure_range", "n": 20}, {"bloc": "volume", "x": 1}]}], "delai": 5,
+     "stop": {"bloc": "stop_bougies", "n": 21}, "objectif": {"bloc": "cible_liquidite", "rang": 2}}}},
+  {"id": "swing-reversion", "n": "Swing : mean reversion", "d": "Un marché sans tendance, en bougies de 4 heures. Sous 30 de RSI, le bot se prépare à acheter. Il entre quand le prix revient dans les bandes de Bollinger, ou tout de suite sous 20. Quelques trades par an.",
+   "choix": ["bougies-reversion", "calme", "urgence", "stop-swing", "objectif-swing"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "H4", "risque": 0.5, "maxJour": 2, "ratio": 2, "stopMin": 0.5, "stopMax": 20, "pjourV": 1.5, "psemaine": true, "psemaineV": 3, "pbaisseV": 6, "horaire": false, "vendredi": false,
+    "recette": {
+     "etapes": [{"blocs": [{"bloc": "rsi", "mini": 0, "maxi": 30}, {"bloc": "adx", "mini": 0, "maxi": 25}]}, {"mode": "une", "blocs": [{"bloc": "bande_retour", "periode": 20, "ecart": 2}, {"bloc": "rsi", "mini": 0, "maxi": 20}]}], "delai": 5,
+     "stop": {"bloc": "stop_pivot", "duree": "D1", "force": 3}, "objectif": {"bloc": "cible_liquidite", "duree": "D1", "rang": 2}}}},
+  {"id": "swing-sweep", "n": "Swing : sweep de liquidités", "d": "En bougies de 1 jour, une mèche dépasse un ancien creux ou sommet, puis la bougie revient. Le bot attend une confirmation en 1 heure avant d'entrer. Quelques trades par an.",
+   "choix": ["confirmation", "stop-sweep", "objectif-swing"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "H1", "risque": 0.5, "maxJour": 2, "ratio": 2, "stopMin": 0.5, "stopMax": 20, "pjourV": 1.5, "psemaine": true, "psemaineV": 3, "pbaisseV": 6, "horaire": false, "vendredi": false,
+    "recette": {
+     "etapes": [{"blocs": [{"bloc": "balayage", "duree": "D1", "force": 5}]}, {"blocs": [{"bloc": "cassure_pivot", "force": 1}]}], "delai": 48,
+     "stop": {"bloc": "stop_meche"}, "objectif": {"bloc": "cible_liquidite", "duree": "D1", "rang": 2}}}},
+  {"id": "swing-rsi", "n": "Swing : RSI extrême", "d": "Le prix est allé trop loin, trop vite. Le bot achète dès que le RSI passe sous 20, en 1 heure ou en 4 heures, et vend dès qu'il dépasse 80, sans attendre d'autre signal. La position est petite et le stop éloigné. Environ un trade par mois.",
+   "choix": ["bougies-rsi", "seuil-rsi", "condition-rsi", "stop-swing", "objectif-swing"],
+   "r": {"setup": "etapes", "symbole": "XAUUSD", "periode": "H1", "risque": 0.5, "maxJour": 2, "ratio": 2, "stopMin": 5, "stopMax": 30, "pjourV": 1.5, "psemaine": true, "psemaineV": 3, "pbaisseV": 6, "horaire": false, "vendredi": false,
+    "recette": {
+     "etapes": [{"mode": "une", "blocs": [{"bloc": "rsi", "mini": 0, "maxi": 20}, {"bloc": "rsi", "duree": "H4", "mini": 0, "maxi": 20}]}], "delai": 5,
+     "stop": {"bloc": "stop_pivot", "duree": "D1", "force": 3}, "objectif": {"bloc": "cible_liquidite", "duree": "D1", "rang": 2}}}}
 ],
+"choix": {
+  "support": {"ou": "entree", "q": "Quel support, ou quelle résistance ?", "h": "Un support est un prix où la baisse s'est déjà arrêtée. Une résistance, un prix où la hausse s'est arrêtée.", "o": [
+    {"n": "Le plus bas et le plus haut de la veille", "d": "Les deux bords de la dernière bougie de 1 jour. Ils changent chaque jour.", "r": {"recette.zones": [{"bloc": "zone_veille", "duree": "D1", "n": 1}, {"bloc": "zone_meche", "duree": "H4"}]}},
+    {"n": "Ceux de la semaine passée", "d": "Le même repère, en plus solide. Le prix y revient moins souvent.", "r": {"recette.zones": [{"bloc": "zone_veille", "duree": "W1", "n": 1}, {"bloc": "zone_meche", "duree": "H4"}]}},
+    {"n": "Un ancien niveau en 1 jour", "d": "Un prix où le marché s'est déjà retourné, puis est revenu au moins une fois.", "r": {"recette.zones": [{"bloc": "zone_niveau", "duree": "D1", "contacts": 1}, {"bloc": "zone_meche", "duree": "H4"}]}},
+    {"n": "Un ancien niveau en 4 heures", "d": "La même idée, sur des bougies plus courtes : les niveaux sont plus nombreux.", "r": {"recette.zones": [{"bloc": "zone_niveau", "duree": "H4", "contacts": 1}, {"bloc": "zone_meche", "duree": "H4"}]}}]},
+  "tendance": {"ou": "entree", "q": "Comment lire la tendance ?", "h": "Elle se lit en bougies de 4 heures, et le bot n'entre que dans son sens.", "o": [
+    {"n": "Moyennes 20, 50 et 200, et MACD", "d": "Le prix doit être du bon côté des trois moyennes. C'est le plus exigeant : peu de trades.", "r": {"recette.contexte": [{"bloc": "prix_moyenne", "duree": "H4", "m1": 20, "m2": 50, "m3": 200}, {"bloc": "macd_cote", "duree": "H4", "depuis": 3}]}},
+    {"n": "Moyenne 200 et MACD", "d": "Seule la moyenne la plus lente compte. Le prix peut être revenu sous les deux autres.", "r": {"recette.contexte": [{"bloc": "prix_moyenne", "duree": "H4", "m1": 200}, {"bloc": "macd_cote", "duree": "H4", "depuis": 3}]}},
+    {"n": "MACD seul", "d": "Nettement plus de trades, dont certains contre la tendance de fond.", "r": {"recette.contexte": [{"bloc": "macd_cote", "duree": "H4", "depuis": 3}]}}]},
+  "creux": {"ou": "entree", "q": "Quel creux, ou quel sommet, le prix va-t-il chercher ?", "h": "Les stops s'accumulent derrière les creux et les sommets bien visibles. Un creux est visible s'il reste plus bas que les bougies qui l'entourent.", "o": [
+    {"n": "Un petit, sur 3 bougies de chaque côté", "d": "Plus de trades, sur des repères moins marqués.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "balayage", "force": 3}]}}},
+    {"n": "Un net, sur 5 bougies de chaque côté", "d": "Le réglage courant.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "balayage", "force": 5}]}}},
+    {"n": "Un grand, sur 10 bougies de chaque côté", "d": "Moins de trades, sur les repères que tout le monde voit.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "balayage", "force": 10}]}}}]},
+  "objectif": {"ou": "sortie", "q": "Où prendre le gain ?", "h": "Une liquidité est un ancien sommet, ou un ancien creux, que le prix n'a pas encore dépassé.", "o": [
+    {"n": "La deuxième liquidité", "d": "Le prix s'arrête souvent un instant à la première, puis continue.", "r": {"recette.objectif": {"bloc": "cible_liquidite", "rang": 2}}},
+    {"n": "La première liquidité", "d": "Le gain est plus proche, donc atteint plus souvent.", "r": {"recette.objectif": {"bloc": "cible_liquidite", "rang": 1}}},
+    {"n": "Un multiple du risque", "d": "Toujours la même distance, sans regarder les sommets et les creux.", "r": {"recette.objectif": {"bloc": "cible_ratio"}}}]},
+  "bougies-rsi": {"ou": "entree", "q": "Sur quelles bougies lire le RSI ?", "h": "Le RSI, de 0 à 100, mesure la vitesse du mouvement.", "o": [
+    {"n": "1 heure ou 4 heures", "d": "Le bot entre dès que l'une des deux passe le seuil.", "r": {"periode": "H1", "recette.etapes.0.blocs.*.duree": ["", "H4"], "recette.etapes.0.mode": "une"}, "avec": {"stopMin": 5, "stopMax": 30}},
+    {"n": "1 heure", "d": "Des mouvements rapides, qui peuvent se retourner dans la journée.", "r": {"periode": "H1", "recette.etapes.0.blocs.*.duree": [""], "recette.etapes.0.mode": "toutes"}, "avec": {"stopMin": 5, "stopMax": 30}},
+    {"n": "4 heures", "d": "Des excès plus rares et plus marqués : quelques trades par an.", "r": {"periode": "H4", "recette.etapes.0.blocs.*.duree": [""], "recette.etapes.0.mode": "toutes"}, "avec": {"stopMin": 2.5, "stopMax": 15}}]},
+  "seuil-rsi": {"ou": "entree", "q": "À partir de quel RSI le prix est-il allé trop loin ?", "h": "Le premier chiffre sert à acheter, le second à vendre.", "o": [
+    {"n": "20 et 80", "d": "Le plus exigeant : seulement les mouvements les plus violents.", "r": {"recette.etapes.0.blocs.*.maxi": 20}},
+    {"n": "25 et 75", "d": "Entre les deux.", "r": {"recette.etapes.0.blocs.*.maxi": 25}},
+    {"n": "30 et 70", "d": "Les seuils les plus courants. Le bot entre plus tôt, parfois trop.", "r": {"recette.etapes.0.blocs.*.maxi": 30}}]},
+  "condition-rsi": {"ou": "entree", "q": "Faut-il une autre condition ?", "h": "Une condition de plus écarte des trades, bons et mauvais.", "o": [
+    {"n": "Aucune", "d": "Le bot entre dès que le RSI passe le seuil.", "r": {"recette.contexte": []}},
+    {"n": "Un marché sans tendance", "d": "L'ADX ne dépasse pas 25 : le prix a plus de chances de revenir en arrière.", "r": {"recette.contexte": [{"bloc": "adx", "mini": 0, "maxi": 25}]}},
+    {"n": "La tendance de fond", "d": "Il achète seulement au-dessus de la moyenne 200 en bougies de 1 jour, et vend seulement en dessous.", "r": {"recette.contexte": [{"bloc": "prix_moyenne", "duree": "D1", "m1": 200}]}}]},
+  "bougies-reversion": {"ou": "entree", "q": "Sur quelles bougies ?", "h": "Le RSI, l'ADX et les bandes se lisent tous sur cette bougie.", "o": [
+    {"n": "4 heures", "d": "Des excès rares et marqués.", "r": {"periode": "H4"}},
+    {"n": "1 heure", "d": "Plus de trades, sur des mouvements plus petits.", "r": {"periode": "H1"}}]},
+  "calme": {"ou": "entree", "q": "Quand le marché est-il sans tendance ?", "h": "L'ADX mesure la force d'une tendance, de 0 à 100, sans dire dans quel sens elle va.", "o": [
+    {"n": "ADX à 25 au plus", "d": "Au-dessus de 25, une tendance est en général installée.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "rsi", "mini": 0, "maxi": 30}, {"bloc": "adx", "mini": 0, "maxi": 25}]}}},
+    {"n": "ADX à 20 au plus", "d": "Plus exigeant : moins de trades.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "rsi", "mini": 0, "maxi": 30}, {"bloc": "adx", "mini": 0, "maxi": 20}]}}},
+    {"n": "Sans ce filtre", "d": "Le bot entre aussi pendant une tendance, là où cette méthode perd le plus souvent.", "r": {"recette.etapes.0": {"blocs": [{"bloc": "rsi", "mini": 0, "maxi": 30}]}}}]},
+  "urgence": {"ou": "entree", "q": "Et si le RSI passe sous 20 ?", "h": "Pour une vente, c'est au-dessus de 80.", "o": [
+    {"n": "Entrer tout de suite", "d": "Sans attendre que le prix revienne dans les bandes.", "r": {"recette.etapes.1": {"mode": "une", "blocs": [{"bloc": "bande_retour", "periode": 20, "ecart": 2}, {"bloc": "rsi", "mini": 0, "maxi": 20}]}}},
+    {"n": "Attendre le retour dans les bandes", "d": "L'entrée est plus tardive, mais le marché a commencé à se retourner.", "r": {"recette.etapes.1": {"blocs": [{"bloc": "bande_retour", "periode": 20, "ecart": 2}]}}}]},
+  "confirmation": {"ou": "entree", "q": "Quelle confirmation attendre ?", "h": "Une fois la bougie de 1 jour revenue, le bot regarde les bougies de 1 heure.", "o": [
+    {"n": "La cassure du dernier sommet", "d": "Ou du dernier creux, pour une vente. Le marché a vraiment changé de sens.", "r": {"recette.etapes": [{"blocs": [{"bloc": "balayage", "duree": "D1", "force": 5}]}, {"blocs": [{"bloc": "cassure_pivot", "force": 1}]}]}},
+    {"n": "Une bougie qui dépasse la précédente", "d": "Le signal vient plus tôt, avec un peu plus de faux départs.", "r": {"recette.etapes": [{"blocs": [{"bloc": "balayage", "duree": "D1", "force": 5}]}, {"blocs": [{"bloc": "bougie", "sorte": "depasse"}]}]}},
+    {"n": "Aucune", "d": "Le bot entre dès la fin de la bougie de 1 jour.", "r": {"recette.etapes": [{"blocs": [{"bloc": "balayage", "duree": "D1", "force": 5}]}]}}]},
+  "stop-swing": {"ou": "sortie", "q": "Où placer le stop ?", "h": "Plus il est loin, plus la position est petite : la perte prévue ne change pas.", "o": [
+    {"n": "Derrière un support en 1 jour", "d": "Ou derrière une résistance, pour une vente.", "r": {"recette.stop": {"bloc": "stop_pivot", "duree": "D1", "force": 3}}},
+    {"n": "Derrière un support en 1 semaine", "d": "Plus loin encore : le trade a le temps de se faire.", "r": {"recette.stop": {"bloc": "stop_pivot", "duree": "W1", "force": 1}}},
+    {"n": "À une distance fixe", "d": "Une fois et demie l'amplitude d'une journée ordinaire, sans regarder les supports.", "r": {"recette.stop": {"bloc": "stop_atr", "duree": "D1", "x": 1.5}}}]},
+  "stop-range": {"ou": "sortie", "q": "Où placer le stop ?", "h": "Plus il est loin, plus la position est petite : la perte prévue ne change pas.", "o": [
+    {"n": "De l'autre côté du range", "d": "Si le prix traverse tout le range, la cassure était fausse.", "r": {"recette.stop": {"bloc": "stop_bougies", "n": 21}}},
+    {"n": "Derrière un support en 1 jour", "d": "Ou derrière une résistance, pour une vente. Souvent plus proche.", "r": {"recette.stop": {"bloc": "stop_pivot", "duree": "D1", "force": 3}}},
+    {"n": "À une distance fixe", "d": "Une fois et demie l'amplitude d'une journée ordinaire.", "r": {"recette.stop": {"bloc": "stop_atr", "duree": "D1", "x": 1.5}}}]},
+  "stop-sweep": {"ou": "sortie", "q": "Où placer le stop ?", "h": "Plus il est loin, plus la position est petite : la perte prévue ne change pas.", "o": [
+    {"n": "Derrière la mèche du sweep", "d": "Si le prix la dépasse, le retournement a échoué.", "r": {"recette.stop": {"bloc": "stop_meche"}}},
+    {"n": "Derrière un support en 1 jour", "d": "Ou derrière une résistance, pour une vente. Plus loin que la mèche.", "r": {"recette.stop": {"bloc": "stop_pivot", "duree": "D1", "force": 3}}}]},
+  "objectif-swing": {"ou": "sortie", "q": "Où prendre le gain ?", "h": "Une liquidité est un ancien sommet, ou un ancien creux, que le prix n'a pas encore dépassé.", "o": [
+    {"n": "La deuxième liquidité en 1 jour", "d": "Le prix s'arrête souvent un instant à la première, puis continue.", "r": {"recette.objectif": {"bloc": "cible_liquidite", "duree": "D1", "rang": 2}}},
+    {"n": "Le dernier plus haut, ou le dernier plus bas", "d": "La première liquidité en 1 jour. Le gain est plus proche, donc atteint plus souvent.", "r": {"recette.objectif": {"bloc": "cible_liquidite", "duree": "D1", "rang": 1}}},
+    {"n": "Un multiple du risque", "d": "Toujours la même distance, sans regarder les sommets et les creux.", "r": {"recette.objectif": {"bloc": "cible_ratio"}}}]}
+},
 "sections": [
 {"id": "marche", "n": "Marché", "f": [
   {"t": "s", "k": "symbole", "l": "Symbole", "d": "EURUSD", "v": ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"], "h": "Nom exact dans MetaTrader. XAUUSD est l'or en dollars."},
@@ -36,7 +149,8 @@
   {"t": "l", "k": "sens", "l": "Sens des trades", "d": "deux", "v": [["achats", "Achats", 0], ["ventes", "Ventes", 1], ["deux", "Les deux", 2]], "h": "", "mql": "InpSens"}
 ]},
 {"id": "entree", "n": "Entrée", "f": [
-  {"t": "l", "k": "setup", "l": "Stratégie", "d": "repli", "v": [["repli", "Tendance et repli", 0], ["fvg", "FVG", 1], ["zones", "Supply et demand", 2], ["rsi", "RSI", 3], ["niveaux", "Supports et résistances", 4], ["perso", "Stratégie personnelle", 5]], "h": "", "mql": "InpSetup"},
+  {"t": "l", "k": "setup", "l": "Stratégie", "d": "repli", "v": [["repli", "Tendance et repli", 0], ["fvg", "FVG", 1], ["zones", "Supply et demand", 2], ["rsi", "RSI", 3], ["niveaux", "Supports et résistances", 4], ["perso", "Conditions à cocher", 5], ["etapes", "Stratégie par étapes", 6]], "h": "", "mql": "InpSetup"},
+  {"t": "r", "k": "recette", "l": "Les règles", "d": null, "h": "", "mql": null, "setup": ["etapes"]},
   {"t": "n", "k": "fvgTaille", "l": "Taille minimale du vide", "u": "× ATR", "d": 0.5, "min": 0.05, "max": 10, "pas": 0.05, "h": "L'ATR est l'amplitude moyenne d'une bougie.", "mql": "InpFvgTaille", "setup": ["fvg"]},
   {"t": "n", "k": "fvgEntree", "l": "Profondeur de l’entrée", "u": "% du vide", "d": 0, "min": 0, "max": 100, "pas": 5, "h": "0 = au bord, 50 = au milieu.", "mql": "InpFvgEntree", "setup": ["fvg"]},
   {"t": "n", "k": "zoneImpulsion", "l": "Force du départ", "u": "× ATR", "d": 1.5, "min": 0.2, "max": 10, "pas": 0.1, "h": "Taille de la bougie qui quitte la zone.", "mql": "InpZoneImpulsion", "setup": ["zones"]},
@@ -66,19 +180,19 @@
   {"t": "c", "k": "pBougie", "l": "Une figure en bougies apparaît", "d": false, "h": "", "setup": ["perso"], "mql": "InpPersoBougie"},
   {"t": "l", "k": "pFigure", "l": "Laquelle", "d": "englobante", "v": [["englobante", "Englobante", 0], ["meche", "Longue mèche", 1]], "h": "Englobante : elle efface le corps de la bougie précédente, qui baissait. Longue mèche : la mèche basse fait au moins deux tiers de la bougie.", "setup": ["perso"], "mql": "InpPersoFigure", "si": "pBougie"},
   {"t": "n", "k": "pDelai", "l": "Réunir toutes les conditions en", "u": "bougies au plus", "d": 3, "min": 1, "max": 50, "pas": 1, "h": "1 = toutes sur la même bougie, ce qui est rare.", "setup": ["perso"], "mql": "InpPersoDelai"},
-  {"t": "n", "k": "pRetrait", "l": "Attendre un meilleur prix, à", "u": "× ATR", "d": 0, "min": 0, "max": 5, "pas": 0.1, "h": "0 = entrée immédiate. L'ATR est l'amplitude moyenne d'une bougie.", "setup": ["perso"], "mql": "InpPersoRetrait"},
+  {"t": "n", "k": "pRetrait", "l": "Attendre un meilleur prix, à", "u": "× ATR", "d": 0, "min": 0, "max": 5, "pas": 0.1, "h": "0 = entrée immédiate. L'ATR est l'amplitude moyenne d'une bougie.", "setup": ["perso", "etapes"], "mql": "InpPersoRetrait"},
   {"t": "c", "k": "filtreTendance", "l": "Suivre seulement la tendance", "h": "Achats en tendance haussière, ventes en tendance baissière.", "d": true, "mql": "InpFiltreTendance", "setup": ["fvg", "zones", "rsi", "niveaux", "perso"]},
-  {"t": "n", "k": "emaRapide", "l": "Moyenne rapide", "u": "bougies", "d": 50, "min": 2, "max": 500, "pas": 1, "h": "", "mql": "InpEmaRapide"},
-  {"t": "n", "k": "emaLente", "l": "Moyenne lente", "u": "bougies", "d": 200, "min": 5, "max": 1000, "pas": 1, "h": "La tendance monte quand la rapide est au-dessus.", "mql": "InpEmaLente"},
+  {"t": "n", "k": "emaRapide", "l": "Moyenne rapide", "u": "bougies", "d": 50, "min": 2, "max": 500, "pas": 1, "h": "", "mql": "InpEmaRapide", "setup": ["repli", "fvg", "zones", "rsi", "niveaux", "perso"]},
+  {"t": "n", "k": "emaLente", "l": "Moyenne lente", "u": "bougies", "d": 200, "min": 5, "max": 1000, "pas": 1, "h": "La tendance monte quand la rapide est au-dessus.", "mql": "InpEmaLente", "setup": ["repli", "fvg", "zones", "rsi", "niveaux", "perso"]},
   {"t": "n", "k": "pente", "l": "Pente mesurée sur", "u": "bougies", "d": 5, "min": 1, "max": 100, "pas": 1, "h": "La moyenne rapide doit avancer sur cette durée.", "mql": "InpPenteBarres", "setup": ["repli"], "av": 1},
-  {"t": "l", "k": "tendanceSup", "l": "Suivre aussi la tendance de fond, sur", "d": "non", "v": [["non", "Non", 0], ["H4", "4 heures", 16388], ["D1", "1 jour", 16408]], "h": "Achat au-dessus de la moyenne lente de cette bougie plus longue, vente en dessous.", "mql": "InpTendanceSup"},
+  {"t": "l", "k": "tendanceSup", "l": "Suivre aussi la tendance de fond, sur", "d": "non", "v": [["non", "Non", 0], ["H4", "4 heures", 16388], ["D1", "1 jour", 16408]], "h": "Achat au-dessus de la moyenne lente de cette bougie plus longue, vente en dessous.", "mql": "InpTendanceSup", "setup": ["repli", "fvg", "zones", "rsi", "niveaux", "perso"]},
   {"t": "c", "k": "filtreRsi", "l": "Filtrer avec le RSI", "h": "Le RSI, de 0 à 100, mesure la vitesse du mouvement. Pour une vente, les limites sont inversées.", "d": false, "setup": ["repli", "fvg", "zones", "niveaux", "perso"], "mql": "InpFiltreRsi"},
   {"t": "n", "k": "frsiPeriode", "l": "Période du RSI", "u": "bougies", "d": 14, "min": 2, "max": 100, "pas": 1, "h": "", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux", "perso"], "mql": "InpFiltreRsiPeriode"},
   {"t": "n", "k": "frsiMin", "l": "Acheter si le RSI dépasse", "u": "", "d": 0, "min": 0, "max": 99, "pas": 1, "h": "50 = seulement si le mouvement monte déjà. 0 = pas de minimum.", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux", "perso"], "mql": "InpFiltreRsiMin"},
   {"t": "n", "k": "frsiMax", "l": "Et s'il reste sous", "u": "", "d": 70, "min": 1, "max": 100, "pas": 1, "h": "70 = pas d'achat quand le prix a monté trop vite.", "si": "filtreRsi", "setup": ["repli", "fvg", "zones", "niveaux", "perso"], "mql": "InpFiltreRsiMax"},
-  {"t": "c", "k": "filtreVolume", "l": "Exiger un volume suffisant", "h": "Écarte les signaux donnés dans un marché trop calme. Sur le forex, MetaTrader compte les changements de prix, pas les vrais échanges.", "d": false, "mql": null},
-  {"t": "n", "k": "volumeMin", "l": "Volume minimal", "u": "× la moyenne", "d": 1, "min": 0.1, "max": 10, "pas": 0.1, "h": "Bougie du signal, comparée aux 20 précédentes.", "si": "filtreVolume", "mql": "InpVolumeMin", "off": 0},
-  {"t": "n", "k": "expiration", "l": "Annuler l'ordre après", "u": "heures", "d": 12, "min": 1, "max": 1000, "pas": 1, "h": "Si le prix n'est pas venu le toucher.", "mql": "InpExpirationHeures", "setup": ["repli", "fvg", "zones", "perso"], "av": 1}
+  {"t": "c", "k": "filtreVolume", "l": "Exiger un volume suffisant", "h": "Écarte les signaux donnés dans un marché trop calme. Sur le forex, MetaTrader compte les changements de prix, pas les vrais échanges.", "d": false, "mql": null, "setup": ["repli", "fvg", "zones", "rsi", "niveaux", "perso"]},
+  {"t": "n", "k": "volumeMin", "l": "Volume minimal", "u": "× la moyenne", "d": 1, "min": 0.1, "max": 10, "pas": 0.1, "h": "Bougie du signal, comparée aux 20 précédentes.", "si": "filtreVolume", "mql": "InpVolumeMin", "off": 0, "setup": ["repli", "fvg", "zones", "rsi", "niveaux", "perso"]},
+  {"t": "n", "k": "expiration", "l": "Annuler l'ordre après", "u": "heures", "d": 12, "min": 1, "max": 1000, "pas": 1, "h": "Si le prix n'est pas venu le toucher.", "mql": "InpExpirationHeures", "setup": ["repli", "fvg", "zones", "perso", "etapes"], "av": 1}
 ]},
 {"id": "sortie", "n": "Stop et objectif", "f": [
   {"t": "l", "k": "stopUnite", "l": "Mesurer le stop en", "d": "atr", "v": [["pct", "Pourcentage du prix", 0], ["atr", "ATR", 1]], "h": "L'ATR s'adapte au marché : mieux pour comparer le forex et l'or.", "mql": "InpStopUnite"},
@@ -106,6 +220,8 @@
 {"id": "protections", "n": "Protections", "f": [
   {"t": "c", "k": "pjour", "l": "Perte maximale par jour", "h": "Plus aucune entrée jusqu’au lendemain.", "d": true, "mql": null},
   {"t": "n", "k": "pjourV", "l": "Seuil sur la journée", "u": "% du capital", "d": 2, "min": 0.1, "max": 50, "pas": 0.1, "h": "", "mql": "InpPerteJourPct", "si": "pjour", "off": 0},
+  {"t": "c", "k": "psemaine", "l": "Perte maximale par semaine", "h": "Plus aucune entrée jusqu'au lundi suivant.", "d": false, "mql": null},
+  {"t": "n", "k": "psemaineV", "l": "Seuil sur la semaine", "u": "% du capital", "d": 4, "min": 0.1, "max": 50, "pas": 0.1, "h": "", "mql": "InpPerteSemainePct", "si": "psemaine", "off": 0},
   {"t": "c", "k": "pbaisse", "l": "Baisse maximale du bot", "h": "Le bot arrête de trader jusqu’à la fin du test.", "d": true, "mql": null},
   {"t": "n", "k": "pbaisseV", "l": "Seuil depuis le plus haut", "u": "% du capital", "d": 15, "min": 1, "max": 90, "pas": 1, "h": "", "mql": "InpBaisseMaxPct", "si": "pbaisse", "off": 0},
   {"t": "c", "k": "pserie", "l": "Pause après plusieurs pertes de suite", "h": "", "d": false, "mql": null, "av": 1},
@@ -114,12 +230,20 @@
   {"t": "c", "k": "spread", "l": "Refuser un écart achat/vente trop grand", "h": "", "d": false, "mql": null, "av": 1},
   {"t": "n", "k": "spreadV", "l": "Écart maximal", "u": "points", "d": 30, "min": 1, "max": 10000, "pas": 1, "h": "Sur EURUSD, 10 points font 1 pip.", "mql": "InpSpreadMax", "si": "spread", "off": 0, "av": 1}
 ]},
-{"id": "horaires", "n": "Horaires", "f": [
+{"id": "horaires", "n": "Horaires et news", "f": [
   {"t": "c", "k": "horaire", "l": "Entrer seulement à certaines heures", "h": "Heure du serveur MetaTrader. Les positions ouvertes restent suivies.", "d": true, "mql": null},
   {"t": "n", "k": "hDebut", "l": "À partir de", "u": "h", "d": 8, "min": 0, "max": 23, "pas": 1, "h": "", "mql": "InpHeureDebut", "si": "horaire", "off": 0},
   {"t": "n", "k": "hFin", "l": "Jusqu'à", "u": "h", "d": 20, "min": 1, "max": 24, "pas": 1, "h": "", "mql": "InpHeureFin", "si": "horaire", "off": 24},
   {"t": "c", "k": "vendredi", "l": "Tout fermer le vendredi soir", "h": "Évite de garder une position pendant le week-end.", "d": true, "mql": "InpVendredi"},
-  {"t": "n", "k": "vendrediH", "l": "Heure de fermeture", "u": "h", "d": 21, "min": 1, "max": 23, "pas": 1, "h": "", "mql": "InpVendrediHeure", "si": "vendredi", "av": 1}
+  {"t": "n", "k": "vendrediH", "l": "Heure de fermeture", "u": "h", "d": 21, "min": 1, "max": 23, "pas": 1, "h": "", "mql": "InpVendrediHeure", "si": "vendredi", "av": 1},
+  {"t": "c", "k": "news", "l": "Éviter les news économiques", "h": "Les jours d'annonces, aucun nouveau trade dans les plages ci-dessous. Un trade déjà ouvert continue, un ordre en attente est annulé.", "d": false, "mql": "InpNews"},
+  {"t": "l", "k": "newsPays", "l": "Annonces à surveiller", "d": "us", "v": [["us", "États-Unis", 0], ["us-eu", "États-Unis et zone euro", 1], ["tous", "Toutes les grandes économies", 2]], "h": "", "mql": "InpNewsPays", "si": "news"},
+  {"t": "l", "k": "newsImportance", "l": "Importance", "d": "forte", "v": [["forte", "Importantes seulement", 3], ["moyenne", "Importantes et moyennes", 2]], "h": "Selon le calendrier économique de MetaTrader.", "mql": "InpNewsImportance", "si": "news"},
+  {"t": "h", "k": "newsDebut1", "l": "Première plage, de", "d": "14:30", "h": "Heure de Paris.", "mql": "InpNewsDebut1", "si": "news"},
+  {"t": "h", "k": "newsFin1", "l": "jusqu'à", "d": "16:00", "h": "", "mql": "InpNewsFin1", "si": "news"},
+  {"t": "h", "k": "newsDebut2", "l": "Seconde plage, de", "d": "19:30", "h": "Heure de Paris.", "mql": "InpNewsDebut2", "si": "news"},
+  {"t": "h", "k": "newsFin2", "l": "jusqu'à", "d": "22:00", "h": "La même heure au début et à la fin supprime la plage.", "mql": "InpNewsFin2", "si": "news"},
+  {"t": "n", "k": "newsDecalage", "l": "Avance de l'heure du courtier sur Paris", "u": "h", "d": 1, "min": -12, "max": 12, "pas": 1, "h": "Une heure chez la plupart des courtiers.", "mql": "InpNewsDecalage", "si": "news", "av": 1}
 ]}
 ]
 }

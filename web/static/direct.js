@@ -3,7 +3,7 @@
    Ce qui est propre à MetaTrader est dans comptes-mt5.js, à Kraken dans comptes-kraken.js.
    Un bot en service se regarde agir sur sa propre page : voir suivi.js. */
 
-import {$, ajuster, api, apresCoup, bandeau, confirmer, couleur, dire, esc, fenetre, icone, jour, montant, nb, pluriel, signe, txt, typo} from "./outils.js";
+import {$, ajuster, api, apresCoup, bandeau, confirmer, couleur, dire, esc, fenetre, icone, jour, lireService, montant, nb, ordonner, pluriel, signe, txt, typo} from "./outils.js";
 import {A, aMoi, bot, kraken, libelle, LIEN_BOTS, reperes, testActuel} from "./donnees.js";
 import {pause} from "./recit.js";
 import * as MT5 from "./comptes-mt5.js";
@@ -13,10 +13,19 @@ import {badgeArgent} from "./parcours.js";
 /* Les fonctions et les textes de cette installation */
 export const ici = () => kraken() ? KRAKEN : MT5;
 
-/* ---------------- La page « En direct » de Cairn MT5 ----------------
-   Elle se relit toutes les deux secondes et ne change que ce qui a bougé. */
+/* ---------------- « En direct » dans Cairn MT5 : trois onglets ----------------
+   Le journal est dans journal.js, les alertes dans alertes.js. */
 
-export const pageDirect = d => bandeau("direct", "En direct", MT5.INTRO) + `<div data-direct>${contenu(d)}</div>`;
+const ONGLETS = [["direct", "Comptes et bots", "En direct", MT5.INTRO], ["journal", "Journal", "Journal du direct", "Chaque trade fini, et ce qu'il a rapporté ou coûté."],
+  ["alertes", "Alertes", "Alertes", "Vos bots vous écrivent sur Discord quand il se passe quelque chose."]];
+/* L'en-tête d'un onglet, avec les liens vers les deux autres */
+export function enTete(ici) {
+  const [, , titre, texte] = ONGLETS.find(([k]) => k === ici);
+  return `${bandeau("direct", titre, texte)}<nav class="onglets" aria-label="En direct">${ONGLETS.map(([k, nom]) => `<a href="#/${k}" ${k === ici ? 'aria-current="page"' : ""}>${nom}</a>`).join("")}</nav>`;
+}
+
+/* La page se relit toutes les deux secondes et ne change que ce qui a bougé */
+export const pageDirect = d => enTete("direct") + `<div data-direct>${contenu(d)}</div>`;
 
 let minuterie;
 /* Actualise la page tant qu'elle est affichée */
@@ -90,16 +99,8 @@ export function boutons(s, court) {
   return versReel + abandon + (s.consigne === "marche" ? un("pauser", "Mettre en pause", "pause") : s.consigne === "pause" ? un("reprendreservice", "Reprendre", "tester") : "") + un("arreter", "Arrêter", "arret");
 }
 
-/* Kraken : vendre ou protéger le trade ouvert, sans arrêter le bot. prix : nombre → texte */
-export function gestesTrade(s, prix) {
-  const t = s.etat?.trade;
-  if (!ici().GESTES || !t || !aMoi(s) || s.fini || s.consigne === "fermer") return "";
-  if (s.geste === "vendre") return `<p class="petit doux">Vente demandée : elle part dans quelques secondes.</p>`;
-  const protege = t.stop >= t.sans_perte, niveau = prix(t.sans_perte), seuil = t.sans_perte * MARGE, possible = t.prix > seuil, inutile = seuil >= t.objectif;
-  return `<div class="gestes-trade"><button class="b" data-a="vendre" data-id="${s.id}">${icone("vendre")}Vendre maintenant</button>${protege || inutile ? "" : `<button class="b" data-a="proteger" data-id="${s.id}" ${possible && s.geste !== "proteger" ? "" : "disabled"}>${icone("bouclier")}Protéger ce trade</button>`}</div>
-    <p class="petit doux">${protege ? "Ce trade est protégé : son stop rembourse déjà l'achat et les frais." : inutile ? "Son objectif est trop proche pour le protéger : il serait vendu avant." : s.geste === "proteger" ? "Protection demandée : le stop remonte dans quelques secondes." : possible ? `« Protéger » remonte le stop à ${niveau}, le prix qui rembourse l'achat et les frais.` : `« Protéger » sera possible quand le prix dépassera ${prix(seuil)}.`}</p>`;
-}
-const MARGE = 1.002;            // BotEnDirect.py demande 0,1 % d'écart : un peu plus ici, le prix bouge entre-temps
+/* Fermer ou protéger le trade ouvert, sans arrêter le bot. prix : nombre → texte */
+export const gestesTrade = (s, prix) => s.etat?.trade && aMoi(s) && !s.fini && s.consigne !== "fermer" ? ici().gestes(s, s.etat.trade, prix) : "";
 
 /* ---------------- Fenêtre « Mettre en service » ---------------- */
 
@@ -149,9 +150,6 @@ export function suivreService(f, el) {
 
 /* ---------------- Boutons et formulaires, ajoutés à ceux d'app.js ---------------- */
 
-const lireService = async id => (await api("GET", "/api/direct")).services.find(s => s.id === id);
-const ordonner = async (id, consigne, texte) => { await api("PUT", "/api/services/" + id, {consigne}); apresCoup(texte); };
-
 export const ACTIONS_DIRECT = {
   pauser: id => ordonner(id, "pause", "Demande envoyée : plus de nouvelle entrée."),
   reprendreservice: id => ordonner(id, "marche", "Demande envoyée : il cherche à nouveau des signaux."),
@@ -166,18 +164,8 @@ export const ACTIONS_DIRECT = {
     confirmer("toutfermer", nom, kraken() ? "Tout vendre et arrêter ?" : "Tout fermer maintenant ?", `<p>${l.length > 1 ? `Les ${l.length} bots en service s'arrêtent` : "Le bot en service s'arrête"}${n ? `, et ${n > 1 ? `leurs ${n} trades sont fermés` : "son trade est fermé"} au prix du moment` : ""}. Les ordres en attente sont retirés.</p>${note ? `<p class="petit doux">${note}</p>` : ""}`, `<button class="b danger">${kraken() ? "Tout vendre et arrêter" : "Tout fermer"}</button>`);
   },
   enreel: id => ouvrirService(id, "reel"),
-  async vendre(id) {
-    const s = await lireService(id), t = s?.etat?.trade;
-    if (!t) return dire("Ce bot n'a plus de trade ouvert.");
-    confirmer("geste", id, "Vendre maintenant ?", `<p>« ${esc(s.nom)} » vend ${nb(t.lots, 6)} ${esc(s.symbole.split("/")[0])} au prix du moment. Résultat du trade : <b class="${couleur(t.gain)}">${esc(montant(t.gain, s.devise, 2, true))}</b> environ, frais compris.</p><p>Il reste en service et cherchera le signal suivant.</p>`, `<button class="b danger">Vendre maintenant</button>`, `data-geste="vendre"`, "Laisser le trade");
-  },
-  async proteger(id) {
-    const s = await lireService(id), t = s?.etat?.trade, prix = x => nb(x, 5);
-    if (!t) return dire("Ce bot n'a plus de trade ouvert.");
-    confirmer("geste", id, "Protéger ce trade ?", `<p>Son stop remonte de ${prix(t.stop)} à ${prix(t.sans_perte)}. Si le prix redescend jusque-là, le bot vend, et le trade finit à peu près à zéro, frais compris.</p><p class="doux">Le stop ne redescendra plus. Une petite baisse peut donc faire vendre plus tôt que prévu.</p>`, `<button class="b p">Protéger</button>`, `data-geste="proteger"`);
-  },
   async abandonner(id) { const s = await lireService(id); if (s) confirmer("abandonner", id, `Abandonner « ${esc(s.nom)} » ?`, `<p>Ce bot n'arrive pas à s'arrêter, et il réessaie. Si vous l'abandonnez, Cairn cesse de le suivre : ce qu'il a acheté et ses ordres restent sur le compte Kraken, et ce sera à vous de vous en occuper là-bas.</p>`, `<button class="b danger">Abandonner ce bot</button>`); },
-  async oublier(id) { const s = await lireService(id); if (s) confirmer("oublier", id, `Retirer « ${esc(s.nom)} » de la liste ?`, `<p>Le récit de son passage en direct sera effacé. Le bot et ses tests sont conservés.</p>`, `<button class="b danger">Retirer</button>`); },
+  async oublier(id) { const s = await lireService(id); if (s) confirmer("oublier", id, `Retirer « ${esc(s.nom)} » de la liste ?`, `<p>Le récit de son passage en direct sera effacé${s.bilan.trades ? `, et ${s.bilan.trades > 1 ? `ses ${s.bilan.trades} trades sortiront` : "son trade sortira"} du journal` : ""}. Le bot et ses tests sont conservés.</p>`, `<button class="b danger">Retirer</button>`); },
   ...MT5.ACTIONS, ...KRAKEN.ACTIONS,
 };
 
@@ -188,7 +176,8 @@ export const FORMULAIRES_DIRECT = {
   },
   arreter: (d, f) => ordonner(f.dataset.id, d.get("consigne"), d.get("consigne") === "fin" ? "Il s'arrête dès qu'il n'a plus de trade." : "Il ferme son trade et s'arrête."),
   abandonner: (d, f) => ordonner(f.dataset.id, "abandonner", "Cairn ne suit plus ce bot."),
-  geste: (d, f) => ordonner(f.dataset.id, f.dataset.geste, f.dataset.geste === "vendre" ? "Vente demandée." : "Protection demandée."),
+  // position : le numéro du trade chez le courtier de MetaTrader. La demande ne peut pas toucher le trade suivant.
+  geste: (d, f) => ordonner(f.dataset.id, f.dataset.geste, {vendre: "Vente demandée.", fermertrade: "Fermeture demandée."}[f.dataset.geste] || "Protection demandée.", f.dataset.position ? {position: +f.dataset.position} : {}),
   async toutfermer(d, f) { await api("POST", `/api/direct/${f.dataset.id}/arret`); apresCoup("Tous les bots ferment leurs trades et s'arrêtent."); },
   async oublier(d, f) { await api("DELETE", "/api/services/" + f.dataset.id); apresCoup("Retiré de la liste."); if (location.hash.startsWith("#/direct/")) location.hash = ici().RETOUR[0]; },
   ...MT5.FORMULAIRES, ...KRAKEN.FORMULAIRES,

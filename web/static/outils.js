@@ -10,7 +10,7 @@ export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => SPECIAUX[c]);
 export const txt = s => esc(s).replace(/&#39;/g, "'");
 
 /* Finitions françaises d'une page : apostrophes, espaces insécables devant « : ; ? ! % € » et les unités */
-export const typo = html => html.replace(/([\p{L}\d])'(?=[\p{L}\d<])/gu, "$1’").replace(/ ([;?!»%€$£])/g, "\u00a0$1").replace(/ :(?=[\s<]|$)/g, "\u00a0:").replace(/« /g, "«\u00a0").replace(/(\d) (?=(h|min|j|ATR)(?![\p{L}\d]))/gu, "$1\u00a0");
+export const typo = html => html.replace(/([\p{L}\d])'(?=[\p{L}\d<])/gu, "$1’").replace(/ ([;?!»%€$£])/g, "\u00a0$1").replace(/ :(?=[\s<]|$)/g, "\u00a0:").replace(/« /g, "«\u00a0").replace(/(\d) (?=(h|min|j|ATR)(?![\p{L}\d]))/gu, "$1\u00a0").replace(/(\d\u00a0h) (?=\d\d(?!\d))/g, "$1\u00a0");
 
 /* ---------------- Nombres et dates, à la française ---------------- */
 
@@ -20,7 +20,14 @@ export const signe = (x, decimales = 2, fixe = false) => (Number(x.toFixed(decim
 /* devise : le code du compte MetaTrader, EUR ou USD par exemple */
 export const monnaie = devise => ({EUR: "€", USD: "$", GBP: "£"}[devise] || devise || "");
 export const montant = (x, devise, decimales = 2, fixe = !Number.isInteger(+x.toFixed(decimales))) => `${signe(x, decimales, fixe)} ${monnaie(devise)}`;
-export const euros = (x, decimales, fixe) => montant(x, "EUR", decimales, fixe);
+/* Monnaie de la page affichée : l'euro, sauf pour le rapport d'un bot en direct sur un compte tenu dans une autre monnaie */
+let monnaieDuJour = "EUR";
+export const compterEn = devise => { monnaieDuJour = devise || "EUR"; };
+export const euros = (x, decimales, fixe) => montant(x, monnaieDuJour, decimales, fixe);
+/* La même chose sans le signe « + » : un solde, un prix, un total */
+export const argent = (x, decimales = 2, fixe = false) => `${nb(x, decimales, fixe)} ${monnaie(monnaieDuJour)}`;
+/* Une somme à prévoir, arrondie au-dessus à deux chiffres : 63 319 devient 64 000 */
+export const arrondiHaut = x => { const p = 10 ** Math.max(0, Math.floor(Math.log10(x)) - 1); return Math.ceil(x / p) * p; };
 /* Décimales utiles d'un prix : assez pour distinguer deux prix de la liste */
 export const decimales = prix => Math.min(8, Math.max(...prix.map(p => (String(p).split(".")[1] || "").length)));
 export const pluriel = (n, mot, pl = mot + "s") => `${nb(n)} ${Math.abs(n) >= 2 ? pl : mot}`;
@@ -70,7 +77,7 @@ const TRACES = {
   acces: "M10 10a3.3 3.3 0 1 0 0-6.600A3.3 3.3 0 0 0 10 10zM3.5 17c.6-3 3-4.8 6.5-4.800s5.9 1.8 6.5 4.8",
   compte: "M10 10a3.3 3.3 0 1 0 0-6.600A3.3 3.3 0 0 0 10 10zM3.5 17c.6-3 3-4.8 6.5-4.800s5.9 1.8 6.5 4.8",
   theme: "M10 3a7 7 0 1 0 0 14zM10 3a7 7 0 0 1 0 14",
-  retour: "M12 4.5 6.5 10l5.5 5.5", suite: "M8 4.5 13.5 10 8 15.5", bas: "M4.5 8 10 13.5 15.5 8",
+  retour: "M12 4.5 6.5 10l5.5 5.5", suite: "M8 4.5 13.5 10 8 15.5", bas: "M4.5 8 10 13.5 15.5 8", haut: "M4.5 12 10 6.5 15.5 12",
   oui: "M4 10.5 8.2 15 16 5.5", non: "M5 5l10 10M15 5 5 15", inconnu: "M5 10h10",
   attention: "M10 3.5 17.5 16.500h-15zM10 8.500v3.500M10 14.200v.3", info: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM10 9.300V13.500M10 6.500v.3",
   aide: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM7.9 8c.2-1.2 1-1.8 2.1-1.800s2.1.7 2.1 1.800c0 1.5-2.1 1.6-2.1 3.200M10 13.700v.3",
@@ -125,8 +132,9 @@ export function centrer(zone) {
 
 /* ---------------- Serveur et messages ---------------- */
 
-/* Donné par app.js : que faire quand la connexion a expiré, quand il faut d'abord choisir son mot de passe, et pour redessiner la page */
-export const session = {perdue: () => {}, provisoire: () => {}, redessiner: () => {}};
+/* Donné par app.js : que faire quand la connexion a expiré, quand il faut d'abord choisir son mot de passe, pour redessiner la page,
+   pour en ouvrir une autre après un changement sur le serveur, et pour s'assurer que ce qui est à l'écran est juste et enregistré */
+export const session = {perdue: () => {}, provisoire: () => {}, redessiner: () => {}, ouvrir: () => {}, pret: () => true};
 
 /* corps : un objet, envoyé en JSON, ou un fichier, envoyé tel quel */
 export async function api(methode, url, corps) {
@@ -172,6 +180,10 @@ export function apresCoup(texte) {
   dispatchEvent(new Event("service"));
   dire(texte);
 }
+
+/* Un bot en service, relu sur le serveur, puis une demande à lui faire. plus : ce qui part avec elle */
+export const lireService = async id => (await api("GET", "/api/direct")).services.find(s => s.id === id);
+export const ordonner = async (id, consigne, texte, plus = {}) => { await api("PUT", "/api/services/" + id, {consigne, ...plus}); apresCoup(texte); };
 
 /* La copie directe est refusée par le navigateur en HTTP : ancienne méthode en secours. */
 export async function copier(texte) {

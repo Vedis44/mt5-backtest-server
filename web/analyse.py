@@ -26,7 +26,8 @@ def lire(texte, identifiant):
         elif c[0] == "D":
             # date ; position ; 0 entrée, 1 sortie ; 0 achat, 1 vente ; lots ; prix ; profit ; commission ; swap
             # puis, depuis la version 1.10 du robot : stop ; objectif ; raison de la sortie
-            p = positions.setdefault(c[2], {"gain": 0.0, "lots": 0.0})
+            p = positions.setdefault(c[2], {"gain": 0.0, "lots": 0.0, "frais": 0.0})
+            p["frais"] += float(c[8]) + float(c[9])
             p["gain"] += float(c[7]) + float(c[8]) + float(c[9])
             if c[3] == "0":
                 p.update(ouvert=int(c[1]), sens="achat" if c[4] == "0" else "vente", entree=float(c[6]))
@@ -42,6 +43,7 @@ def lire(texte, identifiant):
     for p in trades:
         p["gain"] = round(p["gain"], 2)
         p["lots"] = round(p["lots"], 2)
+        p["frais"] = round(p["frais"], 2)
         for k in ("ouvert", "ferme"):
             p[k] = datetime.fromtimestamp(p[k], timezone.utc).strftime("%Y-%m-%d %H:%M")
     return resumer(chiffres, trades)
@@ -73,7 +75,11 @@ def resumer(chiffres, trades):
         "pire_serie": pire_serie,
         "mois": mois,
         "compteurs": {k: int(chiffres.get(k, 0)) for k in
-                      ("signaux", "lot_trop_petit", "stop_trop_large", "arret_definitif", "erreurs")},
+                      ("signaux", "lot_trop_petit", "stop_trop_large", "arret_definitif", "erreurs", "news")},
+        # Mesurés par MetaTrader à chaque prix, pour la page « Rapport ». Absents des tests d'avant la version 9.
+        "mesures": {k: round(chiffres[k], 2) for k in
+                    ("sharpe", "recuperation", "solde_bas", "solde_recul", "solde_recul_pct", "solde_relatif", "capital_bas", "capital_recul",
+                     "capital_recul_pct", "capital_relatif", "marge_min") if abs(chiffres.get(k, 1e12)) < 1e12} if "solde_bas" in chiffres else None,
         "liste": trades,
     }
 
@@ -151,7 +157,7 @@ def bougies(fichier, debut, fin, avant=40, apres=20):
         for ligne in lignes:
             if ligne.startswith("B;"):
                 c = ligne.rstrip().split(";")
-                toutes.append([int(c[1])] + [float(x) for x in c[2:8]])
+                toutes.append([int(c[1])] + [float(x) if x else None for x in c[2:8]])      # moyennes vides si la stratégie n'en a pas
     # Première et dernière bougies du trade, puis un peu de contexte de chaque côté
     i = max((k for k, b in enumerate(toutes) if b[0] <= d), default=None)
     j = max((k for k, b in enumerate(toutes) if b[0] <= f + 59), default=None)

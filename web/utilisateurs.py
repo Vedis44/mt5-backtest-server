@@ -40,9 +40,8 @@ def _charger(fichier):
 
 def _ecrire(fichier, contenu):
     base.DONNEES.mkdir(exist_ok=True)
-    provisoire = fichier.with_suffix(".tmp")      # jamais de fichier à moitié écrit
-    provisoire.write_text(json.dumps(contenu, indent=2), encoding="utf-8")
-    provisoire.replace(fichier)
+    if not base.remplacer(fichier, json.dumps(contenu, indent=2).encode()):
+        raise OSError(f"Impossible d'écrire {fichier.name}.")
 
 
 def lire():

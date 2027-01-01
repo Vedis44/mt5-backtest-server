@@ -21,14 +21,14 @@ POINTS = 600             # points de la courbe du capital, sous la lecture
 AVANT = 12               # situation d'une bougie d'avant le test ou la mise en service
 INCONNUE = 11            # situation d'une bougie pas encore fermée
 # Ce que le robot décide au premier prix qui suit la fermeture d'une bougie
-DECISIONS = {"signal", "passe", "large", "petit", "bloque", "ordre", "refus", "annule", "stop", "protection"}
+DECISIONS = {"signal", "passe", "large", "petit", "bloque", "ordre", "refus", "annule", "stop", "protection", "etape", "abandon", "cible", "news"}
 
 # Noms des valeurs de chaque événement, dans l'ordre du journal
 EVENEMENTS = {
     "signal": ("sens", "attend", "entree", "repere"),
     "passe": ("sens", "entree"),                    # le prix a déjà dépassé l'entrée voulue
     "large": ("sens", "distance", "max"),           # stop trop éloigné
-    "petit": ("min",),                              # position sous le minimum
+    "petit": ("min", "solde"),                      # position sous le minimum ; solde : celui qu'il aurait fallu
     "bloque": ("raison",),                          # signal ignoré, à cause d'une limite
     "ordre": ("sens", "attend", "lots", "entree", "stop", "objectif", "risque"),
     "refus": ("code",),
@@ -38,6 +38,12 @@ EVENEMENTS = {
     "partiel": ("lots", "prix", "gain"),
     "sortie": ("lots", "prix", "gain", "raison"),
     "protection": ("raison", "jusqua"),
+    # Stratégies par étapes : une étape vient d'être faite, tout est à recommencer, ou l'objectif vient d'être choisi.
+    # niveau : le dernier prix balayé ou cassé ; depart : la bougie de la première étape, qui distingue deux suites
+    "etape": ("sens", "faites", "bloc", "niveau", "dateNiveau", "zoneBas", "zoneHaut", "zoneDate", "depart"),
+    "abandon": ("sens",),
+    "cible": ("sens", "rang", "prix", "date"),      # rang 0 : aucune liquidité ne convenait, simple multiple du risque
+    "news": ("plage", "actif", "annonces"),         # début d'une plage de news ; actif 0 : calendrier inconnu ce jour-là
     "consigne": ("raison",),                        # en direct : marche, pause ou fermer, demandé dans la page
 }
 

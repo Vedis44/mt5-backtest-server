@@ -2,13 +2,13 @@
    Chaque fonction « tracer… » dessine dans un élément déjà affiché, à sa largeur réelle, et se redessine
    quand cette largeur change. */
 
-import {$, esc, euros, heure, iso, jour, lireDate, moment, nb, signe, typo} from "./outils.js";
-import {aLHeure} from "./donnees.js";
+import {$, argent, esc, euros, heure, iso, jour, lireDate, moment, monnaie, montant, nb, pluriel, signe, typo} from "./outils.js";
+import {aLEcran, aLHeure} from "./donnees.js";
 
 const f = x => +x.toFixed(1);
 
 /* Redessine quand la place change (téléphone tourné, fenêtre agrandie) */
-const veilleur = new ResizeObserver(l => l.forEach(({target: z}) => { if (z.clientWidth && z.clientWidth !== z._largeur) { z._largeur = z.clientWidth; z._dessin(z.clientWidth); } }));
+const veilleur = new ResizeObserver(l => l.forEach(({target: z}) => { if (z.clientWidth > 60 && z.clientWidth !== z._largeur) { z._largeur = z.clientWidth; z._dessin(z.clientWidth); } }));
 function suivre(z, dessin) {
   z._dessin = dessin; z._largeur = z.clientWidth;
   dessin(z.clientWidth || 600);
@@ -25,7 +25,7 @@ export function graduations(min, max, combien) {
 
 /* Dates rondes : années, trimestres, mois, jours ou heures selon la durée */
 function dates(t0, t1, largeur) {
-  const mois = (t1 - t0) / 2629800000, place = Math.max(2, Math.floor(largeur / 95)), pas = [1, 2, 3, 6, 12, 24, 36, 60, 120].find(x => mois / x <= place) || 240;
+  const mois = (t1 - t0) / 2629800000, place = Math.max(2, Math.floor(largeur / 78)), pas = [1, 2, 3, 6, 12, 24, 36, 60, 120].find(x => mois / x <= place) || 240;
   const d = new Date(t0), t = [];
   if (mois < 2.5) {
     const heures = [1, 2, 3, 6, 12, 24, 48, 168, 336].find(x => (t1 - t0) / 36e5 / x <= place) || 672;
@@ -52,28 +52,30 @@ export function bulle(z, x, y, html) {
 }
 export const cacher = z => { const b = $(".info-graphe", z); if (b) b.hidden = true; };
 
-/* ---------------- Capital et recul ---------------- */
+/* ---------------- Solde et recul ---------------- */
 
-/* Capital après chaque trade fermé : [date, capital, trade] */
+/* Solde après chaque trade fermé : [date, solde, trade] */
 function suiteCapital(t) {
   let c = t.config.depot;
   return [[+lireDate(t.config.du), c, null], ...t.liste.map(x => [+lireDate(x.ferme), c += x.gain, x])];
 }
 
-export function tracerCapital(z, t) {
+/* releves : le capital bougie après bougie, trade en cours compris : [[secondes, capital]]. Facultatif. */
+export function tracerCapital(z, t, releves = []) {
   const pts = suiteCapital(t), t0 = pts[0][0], t1 = Math.max(+lireDate(t.config.au), pts[pts.length - 1][0]), depot = t.config.depot;
+  const suivi = releves.map(([s, v]) => [aLEcran(s), v]).filter(p => p[0] >= t0 && p[0] <= t1);
   let haut = depot;
   const recul = pts.map(p => { haut = Math.max(haut, p[1]); return (p[1] / haut - 1) * 100; });
   suivre(z, L => {
     const g = 66, d = 10, H1 = L < 560 ? 210 : 270, H2 = 74, saut = 34, H = H1 + saut + H2 + 26, l = L - g - d;
-    const bas1 = Math.min(depot, ...pts.map(p => p[1])), haut1 = Math.max(depot, ...pts.map(p => p[1])), m = (haut1 - bas1 || 1) * .06, bas2 = Math.min(-1, ...recul);
+    const vus = [depot, ...pts.map(p => p[1]), ...suivi.map(p => p[1])], bas1 = Math.min(...vus), haut1 = Math.max(...vus), m = (haut1 - bas1 || 1) * .06, bas2 = Math.min(-1, ...recul);
     const X = x => g + (x - t0) / (t1 - t0) * l, Y = v => 8 + (haut1 + m - v) / (haut1 - bas1 + 2 * m) * (H1 - 8), R = v => H1 + saut + v / bas2 * H2;
     const marches = (Yv, valeurs) => `M${g} ${f(Yv(valeurs[0]))}` + pts.slice(1).map((p, i) => `H${f(X(p[0]))}V${f(Yv(valeurs[i + 1]))}`).join("") + `H${f(X(t1))}`;
     const capital = marches(Y, pts.map(p => p[1])), chute = marches(R, recul);
-    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" tabindex="0" aria-label="Capital après chaque trade, de ${nb(depot, 0)} à ${nb(depot + t.resume.net, 0)} euros. Flèches gauche et droite pour passer d'un trade à l'autre.">
-      ${graduations(bas1, haut1, 4).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 8}" y="${f(Y(v) + 4)}" text-anchor="end">${nb(v, 0)} €</text>`).join("")}
-      ${dates(t0, t1, l).map(([x, n]) => `<path class="g-ligne" d="M${f(X(x))} ${H1}v5M${f(X(x))} ${H - 26}v5"/><text x="${f(X(x))}" y="${H - 6}" text-anchor="middle">${n}</text>`).join("")}
-      <path class="g-aire" d="${capital}V${f(Y(depot))}H${g}z"/><path class="g-repere" d="M${g} ${f(Y(depot))}H${L - d}"/><path class="g-courbe" d="${capital}"/>
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" tabindex="0" aria-label="Solde après chaque trade, de ${argent(depot, 0)} à ${argent(depot + t.resume.net, 0)}. Flèches gauche et droite pour passer d'un trade à l'autre.">
+      ${graduations(bas1, haut1, 4).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 8}" y="${f(Y(v) + 4)}" text-anchor="end">${argent(v, 0)}</text>`).join("")}
+      ${dates(t0, t1, l).map(([x, n]) => `<path class="g-ligne" d="M${f(X(x))} ${H1}v5M${f(X(x))} ${H - 26}v5"/><text x="${f(Math.min(X(x), L - 24))}" y="${H - 6}" text-anchor="middle">${n}</text>`).join("")}
+      <path class="g-aire" d="${capital}V${f(Y(depot))}H${g}z"/><path class="g-repere" d="M${g} ${f(Y(depot))}H${L - d}"/>${suivi.length ? `<path class="g-suivi" d="${suivi.map((p, i) => `${i ? "L" : "M"}${f(X(p[0]))} ${f(Y(p[1]))}`).join("")}"/>` : ""}<path class="g-courbe" d="${capital}"/>
       <text class="g-titre" x="${g}" y="${H1 + saut - 9}">Recul depuis le plus haut, trades fermés</text>
       <path class="g-ligne" d="M${g} ${H1 + saut}H${L - d}"/><text x="${g - 8}" y="${H1 + saut + 4}" text-anchor="end">0 %</text><text x="${g - 8}" y="${H1 + saut + H2 + 4}" text-anchor="end">${nb(bas2, 1)} %</text>
       <path class="g-chute" d="${chute}V${H1 + saut}H${g}z"/><path class="g-chute-trait" d="${chute}"/>
@@ -84,7 +86,7 @@ export function tracerCapital(z, t) {
       i = Math.max(0, Math.min(pts.length - 1, k));
       const [x, v, tr] = pts[i];
       c.removeAttribute("hidden"); c.setAttribute("transform", `translate(${f(X(x))} 0)`); $("circle", c).setAttribute("cy", f(Y(v)));
-      bulle(z, X(x), Y(v), `<b>${nb(v, 0)} €</b><span>${jour(iso(new Date(x)))}</span>${tr ? `<span>${tr.sens === "vente" ? "Vente" : "Achat"} : ${euros(tr.gain)}</span><span>Recul : ${nb(recul[i], 1)} %</span>` : "<span>Départ</span>"}`);
+      bulle(z, X(x), Y(v), `<b>${argent(v, 0)}</b><span>${jour(iso(new Date(x)))}</span>${tr ? `<span>${tr.sens === "vente" ? "Vente" : "Achat"} : ${euros(tr.gain)}</span><span>Recul : ${nb(recul[i], 1)} %</span>` : "<span>Départ</span>"}`);
     };
     svg.onpointermove = ev => {
       const x = t0 + (ev.clientX - svg.getBoundingClientRect().left - g) / l * (t1 - t0);
@@ -98,15 +100,16 @@ export function tracerCapital(z, t) {
 }
 
 /* Journal des bots en service : ce que les trades finis ont rapporté en tout, l'un après l'autre.
-   l : du plus ancien au plus récent, avec les dates d'achat (du) et de vente (au) en secondes */
-export function tracerCumul(z, l) {
+   l : du plus ancien au plus récent, avec les dates d'entrée (du) et de sortie (au) en secondes ; devise : EUR, USD... */
+export function tracerCumul(z, l, devise = "EUR") {
   let c = 0;
-  const pts = [[l[0].du * 1000, 0, null], ...l.map(t => [t.au * 1000, c = +(c + t.gain).toFixed(2), t])], t0 = pts[0][0], t1 = pts[pts.length - 1][0], v = pts.map(p => p[1]), bas = Math.min(...v), haut = Math.max(...v);
+  const somme = x => esc(montant(x, devise));
+  const pts = [[aLEcran(l[0].du), 0, null], ...l.map(t => [aLEcran(t.au), c = +(c + t.gain).toFixed(2), t])], t0 = pts[0][0], t1 = pts[pts.length - 1][0], v = pts.map(p => p[1]), bas = Math.min(...v), haut = Math.max(...v);
   suivre(z, L => {
     const g = 66, d = 10, H = L < 560 ? 200 : 230, l = L - g - d, m = (haut - bas || 1) * .07, X = x => g + (x - t0) / (t1 - t0 || 1) * l, Y = y => 8 + (haut + m - y) / (haut - bas + 2 * m) * (H - 36);
     const trace = `M${g} ${f(Y(0))}` + pts.slice(1).map(p => `H${f(X(p[0]))}V${f(Y(p[1]))}`).join("");
-    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" tabindex="0" aria-label="Résultat cumulé des trades finis, ${euros(c)} au dernier. Flèches gauche et droite pour passer d'un trade à l'autre.">
-      ${graduations(bas, haut, 4).map(y => `<path class="g-ligne" d="M${g} ${f(Y(y))}H${L - d}"/><text x="${g - 8}" y="${f(Y(y) + 4)}" text-anchor="end">${nb(y, haut - bas < 8 ? 2 : 0)} €</text>`).join("")}
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" tabindex="0" aria-label="Résultat cumulé des trades finis, ${somme(c)} au dernier. Flèches gauche et droite pour passer d'un trade à l'autre.">
+      ${graduations(bas, haut, 4).map(y => `<path class="g-ligne" d="M${g} ${f(Y(y))}H${L - d}"/><text x="${g - 8}" y="${f(Y(y) + 4)}" text-anchor="end">${nb(y, haut - bas < 8 ? 2 : 0)} ${esc(monnaie(devise))}</text>`).join("")}
       ${dates(t0, t1, l).map(([x, n]) => `<text x="${f(X(x))}" y="${H - 6}" text-anchor="middle">${n}</text>`).join("")}
       <path class="g-aire" d="${trace}V${f(Y(0))}H${g}z"/><path class="g-repere" d="M${g} ${f(Y(0))}H${L - d}"/><path class="g-courbe" d="${trace}"/>
       <g class="g-curseur" hidden><path d="M0 8V${H - 28}"/><circle r="5"/></g></svg>`;
@@ -116,7 +119,7 @@ export function tracerCumul(z, l) {
       i = Math.max(1, Math.min(pts.length - 1, k));
       const [x, y, t] = pts[i];
       cur.removeAttribute("hidden"); cur.setAttribute("transform", `translate(${f(X(x))} 0)`); $("circle", cur).setAttribute("cy", f(Y(y)));
-      bulle(z, X(x), Y(y), `<b>${euros(y)}</b><span>${moment(t.au)}</span><span>${esc(t.nom)} : ${euros(t.gain)}</span>`);
+      bulle(z, X(x), Y(y), `<b>${somme(y)}</b><span>${moment(x / 1000)}</span><span>${esc(t.nom)} : ${somme(t.gain)}</span>`);
     };
     svg.onpointermove = ev => { const x = t0 + (ev.clientX - svg.getBoundingClientRect().left - g) / l * (t1 - t0); montrer(pts.reduce((a, p, k) => Math.abs(p[0] - x) < Math.abs(pts[a][0] - x) ? k : a, 1)); };
     svg.onpointerleave = svg.onblur = () => { cur.setAttribute("hidden", ""); cacher(z); };
@@ -166,8 +169,8 @@ export function tracerEventail(z, t) {
     const g = 66, d = 10, H = L < 560 ? 230 : 290, l = L - g - d, bas = Math.min(...vrai, ...e.map(x => x[0])), haut = Math.max(...vrai, ...e.map(x => x[4])), m = (haut - bas || 1) * .05;
     const X = i => g + i / n * l, Y = v => 8 + (haut + m - v) / (haut - bas + 2 * m) * (H - 36), rang = i => i / (e.length - 1) * n;
     const zone = (a, b) => e.map((x, i) => `${i ? "L" : "M"}${f(X(rang(i)))} ${f(Y(x[b]))}`).join("") + [...e.keys()].reverse().map(i => `L${f(X(rang(i)))} ${f(Y(e[i][a]))}`).join("") + "z";
-    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" aria-label="Capital du test, au milieu des tirages au sort. À la fin, neuf tirages sur dix sont entre ${nb(e[e.length - 1][0], 0)} et ${nb(e[e.length - 1][4], 0)} euros.">
-      ${graduations(bas, haut, 5).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 8}" y="${f(Y(v) + 4)}" text-anchor="end">${nb(v, 0)} €</text>`).join("")}
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe" role="img" aria-label="Capital du test, au milieu des tirages au sort. À la fin, neuf tirages sur dix sont entre ${nb(e[e.length - 1][0], 0)} et ${argent(e[e.length - 1][4], 0)}.">
+      ${graduations(bas, haut, 5).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 8}" y="${f(Y(v) + 4)}" text-anchor="end">${argent(v, 0)}</text>`).join("")}
       <path class="g-zone" d="${zone(0, 4)}"/><path class="g-zone fort" d="${zone(1, 3)}"/><path class="g-repere" d="M${g} ${f(Y(depot))}H${L - d}"/>
       <path class="g-courbe" d="${vrai.map((v, i) => `${i ? "L" : "M"}${f(X(i))} ${f(Y(v))}`).join("")}"/>
       ${graduations(0, n, Math.max(2, Math.floor(l / 110))).filter(i => i && Number.isInteger(i)).map(i => `<text x="${f(X(i))}" y="${H - 6}" text-anchor="${i > n * .96 ? "end" : "middle"}">${nb(i)} trades</text>`).join("")}
@@ -176,7 +179,7 @@ export function tracerEventail(z, t) {
     svg.onpointermove = ev => {
       const i = Math.max(0, Math.min(n, Math.round((ev.clientX - svg.getBoundingClientRect().left - g) / l * n))), x = e[Math.round(i / n * (e.length - 1))];
       c.removeAttribute("hidden"); c.setAttribute("transform", `translate(${f(X(i))} 0)`); $("circle", c).setAttribute("cy", f(Y(vrai[i])));
-      bulle(z, X(i), Y(vrai[i]), `<b>${nb(vrai[i], 0)} €</b><span>Après ${nb(i)} ${i > 1 ? "trades" : "trade"}</span><span>Un tirage sur deux : de ${nb(x[1], 0)} à ${nb(x[3], 0)} €</span><span>Neuf sur dix : de ${nb(x[0], 0)} à ${nb(x[4], 0)} €</span>`);
+      bulle(z, X(i), Y(vrai[i]), `<b>${argent(vrai[i], 0)}</b><span>Après ${nb(i)} ${i > 1 ? "trades" : "trade"}</span><span>Un tirage sur deux : de ${nb(x[1], 0)} à ${argent(x[3], 0)}</span><span>Neuf sur dix : de ${nb(x[0], 0)} à ${argent(x[4], 0)}</span>`);
     };
     svg.onpointerleave = () => { c.setAttribute("hidden", ""); cacher(z); };
   });
@@ -203,7 +206,7 @@ export function tracerParcours(z, l, objectif) {
     const repere = (v, nom, classe) => `<path class="${classe}" d="M${g} ${f(Y(v))}H${L - d}"/><text class="fort" x="${L - d + 8}" y="${f(Y(v) + 4)}">${nom}</text>`;
     z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe chemins" role="img" aria-label="Pour chaque trade, du pire au meilleur moment, en fois le risque. Le tableau de l'onglet Trades donne les mêmes chiffres.">
       ${graduations(Math.ceil(bas), Math.floor(haut), 6).filter(Number.isInteger).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 8}" y="${f(Y(v) + 4)}" text-anchor="end">${signe(v, 0)}</text>`).join("")}
-      ${titres.join("")}${repere(objectif, "Objectif", "l-objectif")}${repere(0, "Entrée", "l-entree")}${repere(-1, "Stop", "l-stop")}
+      ${titres.join("")}${objectif ? repere(objectif, "Objectif", "l-objectif") : ""}${repere(0, "Entrée", "l-entree")}${repere(-1, "Stop", "l-stop")}
       ${traits.map(({x, cx, pas, classe}, i) => `<g class="${classe}" data-i="${i}"><path style="stroke-width:${f(Math.max(1, Math.min(5, pas * .6)))}" d="M${f(cx)} ${f(Y(x.mieux))}V${f(Y(x.pire))}"/><circle cx="${f(cx)}" cy="${f(Y(x.r))}" r="${f(Math.max(1.5, Math.min(4, pas * .55)))}"/></g>`).join("")}</svg>`;
     const svg = $("svg", z);
     let vu = null;
@@ -246,6 +249,59 @@ export function tracerColonnes(z, donnees, {neutre = 0, texte = v => signe(v, 0)
   });
 }
 
+/* ---------------- Rapport : ce qui se passe à chaque heure, chaque jour ou chaque mois ----------------
+   En haut, le nombre d'entrées ; en bas, le total des gains au-dessus de zéro et celui des pertes au-dessous.
+   l : [{nom, long, n, gagnants, gains, pertes}], pertes négatives */
+
+export function tracerCreneaux(z, l) {
+  const plein = Math.max(...l.map(x => x.n), 1), haut = Math.max(...l.map(x => x.gains), 0), bas = Math.min(...l.map(x => x.pertes), 0);
+  suivre(z, L => {
+    const g = 48, d = 2, H1 = 78, H2 = 128, y1 = 24, y2 = y1 + H1 + 44, H = y2 + H2 + 24, pas = (L - g - d) / l.length, e = Math.max(3, Math.min(26, pas * .68));
+    const Y1 = v => y1 + (1 - v / plein) * H1, Y2 = v => y2 + (haut - v) / (haut - bas || 1) * H2, X = i => g + (i + .5) * pas, tous = Math.ceil(27 / pas);
+    // Une colonne posée sur sa ligne de base, arrondie à l'autre bout
+    const colonne = (x, y, base, classe) => { const h = Math.abs(base - y); if (h < .3) return ""; const r = Math.min(3, h, e / 2), s = y < base ? -1 : 1; return `<path class="${classe}" d="M${f(x - e / 2)} ${f(base)}V${f(y - s * r)}q0 ${s * r} ${r} ${s * r}h${f(e - 2 * r)}q${r} 0 ${r} ${-s * r}V${f(base)}z"/>`; };
+    const lignes = (valeurs, Y, texte) => valeurs.map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 7}" y="${f(Y(v) + 4)}" text-anchor="end">${texte(v)}</text>`).join("");
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe colonnes creneaux">
+      <text class="g-titre" x="0" y="11">Entrées</text>${lignes(graduations(0, plein, 2).filter(Number.isInteger), Y1, v => nb(v))}
+      <text class="g-titre" x="0" y="${y2 - 16}">Gains et pertes</text>${lignes(graduations(bas, haut, 3), Y2, v => nb(v, 0))}
+      ${l.map((x, i) => `<g class="col" data-i="${i}" tabindex="0" role="img" aria-label="${esc(x.long)} : ${pluriel(x.n, "entrée")}, ${esc(euros(x.gains + x.pertes, 0))}"><rect x="${f(X(i) - pas / 2)}" y="${y1 - 4}" width="${f(pas)}" height="${H - y1 - 14}" class="cible"/>
+        ${colonne(X(i), Y1(x.n), Y1(0), "egal")}${colonne(X(i), Y2(x.gains), Y2(0), "bon")}${colonne(X(i), Y2(x.pertes), Y2(0), "mauvais")}${i % tous === 0 ? `<text x="${f(X(i))}" y="${H - 5}" text-anchor="middle">${x.nom}</text>` : ""}</g>`).join("")}
+      <path class="g-base" d="M${g} ${f(Y1(0))}H${L - d}M${g} ${f(Y2(0))}H${L - d}"/></svg>`;
+    z.querySelectorAll(".col").forEach(c => {
+      const x = l[c.dataset.i], montrer = () => bulle(z, X(+c.dataset.i), Y1(x.n), `<b>${esc(x.long)}</b>` + (x.n ? `<span>${pluriel(x.n, "entrée")}, ${nb(x.gagnants / x.n * 100, 0)} % ${x.n > 1 ? "gagnantes" : "gagnante"}</span><span>Gains : ${euros(x.gains, 0)}</span><span>Pertes : ${euros(x.pertes, 0)}</span><span>Résultat : <b>${euros(x.gains + x.pertes, 0)}</b></span>` : "<span>Aucune entrée</span>"));
+      c.onpointerenter = c.onfocus = montrer; c.onpointerleave = c.onblur = () => cacher(z);
+    });
+  });
+}
+
+/* ---------------- Rapport : un point par trade ----------------
+   l : [{x, y, i, info}] ; y est le résultat, 0 au milieu. Un clic ouvre le trade. */
+
+export function tracerNuage(z, l, {nom, texteX, texteY}) {
+  const bornes = v => { const a = Math.min(0, ...v), b = Math.max(0, ...v), m = (b - a || 1) * .06; return [a && a - m, b && b + m]; };
+  const [x0, x1] = bornes(l.map(p => p.x)), [y0, y1] = bornes(l.map(p => p.y)), rayon = l.length > 600 ? 1.9 : l.length > 200 ? 2.5 : 3.4;
+  suivre(z, L => {
+    const g = 40, d = 8, H = Math.max(210, Math.min(270, L * .72)), X = v => g + (v - x0) / (x1 - x0 || 1) * (L - g - d), Y = v => 24 + (y1 - v) / (y1 - y0 || 1) * (H - 62);
+    z.innerHTML = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" class="graphe nuage" role="img" aria-label="Résultat de chaque trade selon ${esc(nom)}. Le tableau des transactions donne les mêmes trades.">
+      <text class="g-titre" x="0" y="11">Résultat</text><text class="g-titre" x="${L - d}" y="${H - 3}" text-anchor="end">${nom[0].toUpperCase() + nom.slice(1)}</text>
+      ${graduations(y0, y1, 4).map(v => `<path class="g-ligne" d="M${g} ${f(Y(v))}H${L - d}"/><text x="${g - 7}" y="${f(Y(v) + 4)}" text-anchor="end">${texteY(v, true)}</text>`).join("")}
+      ${graduations(x0, x1, Math.max(2, Math.floor((L - g) / 62))).map(v => `<path class="g-ligne" d="M${f(X(v))} 24V${H - 38}"/><text x="${f(X(v))}" y="${H - 21}" text-anchor="middle">${texteX(v, true)}</text>`).join("")}
+      <path class="g-repere" d="M${g} ${f(Y(0))}H${L - d}M${f(X(0))} 24V${H - 38}"/>
+      ${l.map(p => `<circle class="${p.y > 0 ? "gagne" : "perd"}" cx="${f(X(p.x))}" cy="${f(Y(p.y))}" r="${rayon}"/>`).join("")}<circle class="vu" r="6" hidden/></svg>`;
+    const svg = $("svg", z), vu = $(".vu", z);
+    const sous = ev => { const r = svg.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; return l.reduce((a, p) => { const e = (X(p.x) - x) ** 2 + (Y(p.y) - y) ** 2; return e < a[1] ? [p, e] : a; }, [null, 900])[0]; };
+    svg.onpointermove = ev => {
+      const p = sous(ev);
+      svg.classList.toggle("touche", !!p);
+      if (!p) { vu.setAttribute("hidden", ""); return cacher(z); }
+      vu.removeAttribute("hidden"); vu.setAttribute("cx", f(X(p.x))); vu.setAttribute("cy", f(Y(p.y)));
+      bulle(z, X(p.x), Y(p.y), `<b>${texteY(p.y)}</b><span>${nom[0].toUpperCase() + nom.slice(1)} : ${texteX(p.x)}</span>${p.info}<span>Cliquez pour ouvrir ce trade</span>`);
+    };
+    svg.onpointerleave = () => { vu.setAttribute("hidden", ""); cacher(z); };
+    svg.onclick = ev => { const p = sous(ev); if (p) z.dispatchEvent(new CustomEvent("trade", {bubbles: true, detail: p.i})); };
+  });
+}
+
 /* ---------------- Grilles de couleurs (tableaux) ---------------- */
 
 const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -263,7 +319,8 @@ export function grilleMois(mois) {
 }
 
 /* ---------------- Bougies autour d'un trade ----------------
-   b : [[date, ouverture, haut, bas, clôture, moyenne rapide, moyenne lente]] */
+   b : [[date, ouverture, haut, bas, clôture, moyenne rapide, moyenne lente]]
+   Renvoie le dessin, et si chacune des deux moyennes passe dans le cadre. */
 
 export function dessinTrade(x, b, largeur) {
   const L = Math.max(300, largeur), H = L < 500 ? 330 : 400, D = 92, G = 6, achat = x.sens !== "vente", lu = d => +new Date(d.replace(" ", "T") + "Z") / 1000;
@@ -275,20 +332,22 @@ export function dessinTrade(x, b, largeur) {
   const pas = (L - D - G) / b.length, Y = p => 12 + (haut - p) / (haut - bas || 1) * (H - 44), X = k => G + (k + .5) * pas, rang = d => Math.max(0, b.findLastIndex(c => c[0] <= d));
   const k0 = rang(lu(x.ouvert)), k1 = Math.max(rang(lu(x.ferme)), k0), dec = x.entree > 1000 ? 1 : x.entree > 20 ? 2 : 5, l = Math.max(1.4, pas * .64);
   const zone = (p, c) => p ? `<rect class="${c}" x="${f(X(k0))}" y="${f(Math.min(Y(x.entree), Y(p)))}" width="${f(Math.max(X(k1) - X(k0), 4))}" height="${f(Math.abs(Y(p) - Y(x.entree)))}"/>` : "";
-  const moyenne = (c, classe) => `<path class="${classe}" clip-path="url(#cadre-trade)" d="${b.map((v, k) => `${k ? "L" : "M"}${f(X(k))} ${f(Y(v[c]))}`).join("")}"/>`;
+  const moyenne = (c, classe) => `<path class="${classe}" clip-path="url(#cadre-trade)" d="${b.map((v, k) => (v[c] ?? null) === null ? "" : `${k && (b[k - 1][c] ?? null) !== null ? "L" : "M"}${f(X(k))} ${f(Y(v[c]))}`).join("")}"/>`;
   // Étiquettes de prix à droite, écartées si elles se touchent
   const e = [["Objectif", x.objectif], ["Entrée", x.entree], ["Sortie", x.sortie], ["Stop", x.stop]].filter(n => n[1] && !(n[0] === "Sortie" && [x.objectif, x.stop].some(v => v && Math.abs(v - x.sortie) < (haut - bas) * .01)))
     .map(n => ({n: n[0], p: n[1], y: Y(n[1])})).sort((a, c) => a.y - c.y);
   e.forEach((n, k) => { n.t = Math.max(n.y, k ? e[k - 1].t + 32 : 14); });
   for (let k = e.length - 1, max = H - 44; k >= 0; k--) { e[k].t = Math.min(e[k].t, max); max = e[k].t - 32; }
   const cases = Array.from({length: Math.max(2, Math.floor((L - D) / 150))}, (_, i, a = Math.max(2, Math.floor((L - D) / 150))) => Math.round((i + .5) * b.length / a));
-  return `<div class="scroll"><svg class="plan trade" viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" role="img" aria-label="${achat ? "Achat" : "Vente"} à ${nb(x.entree, dec)}, sortie à ${nb(x.sortie, dec)}">
+  const vues = [5, 6].map(c => b.some(v => v[c] > bas && v[c] < haut));
+  const dessin = `<div class="scroll"><svg class="plan trade" viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" role="img" aria-label="${achat ? "Achat" : "Vente"} à ${nb(x.entree, dec)}, sortie à ${nb(x.sortie, dec)}">
     <clipPath id="cadre-trade"><rect x="0" y="4" width="${L - D}" height="${H - 36}"/></clipPath>
     ${zone(x.objectif, "z-gain")}${zone(x.stop, "z-perte")}${moyenne(5, "l-rapide")}${moyenne(6, "l-lente")}
     ${b.map((c, k) => { const y = Y(Math.max(c[1], c[4])), h = Math.max(1, Math.abs(Y(c[1]) - Y(c[4]))); return `<g class="bg ${c[4] >= c[1] ? "hausse" : "baisse"}"><path d="M${f(X(k))} ${f(Y(c[2]))}V${f(Y(c[3]))}"/><rect x="${f(X(k) - l / 2)}" y="${f(y)}" width="${f(l)}" height="${f(h)}"/></g>`; }).join("")}
     ${e.map(n => `<path class="${{Objectif: "l-objectif", "Entrée": "l-entree", Stop: "l-stop", Sortie: "l-duree"}[n.n]}" d="M${f(X(n.n === "Sortie" ? k1 : k0))} ${f(Y(n.p))}H${L - D}"/><g class="etiquette"><path d="M${L - D + 1} ${f(n.y)}l7 ${f(n.t - n.y)}"/><text x="${L - D + 12}" y="${f(n.t)}"><tspan class="fort">${n.n}</tspan><tspan x="${L - D + 12}" dy="14">${nb(n.p, dec, true)}</tspan></text></g>`).join("")}
     <path class="m-entree" d="M${f(X(k0))} ${f(Y(x.entree) + (achat ? 5 : -5))}l-7 ${achat ? 12 : -12}h14z"/><circle class="${x.gain >= 0 ? "m-sortie" : "m-sortie perdu"}" cx="${f(X(k1))}" cy="${f(Y(x.sortie))}" r="5.5"/>
     ${cases.map(k => b[k] ? `<text x="${f(X(k))}" y="${H - 8}" text-anchor="middle">${new Date(b[k][0] * 1000).toLocaleString("fr-FR", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC"})}</text>` : "").join("")}</svg></div>`;
+  return {dessin, vues};
 }
 
 /* ---------------- Dessins du guide ---------------- */

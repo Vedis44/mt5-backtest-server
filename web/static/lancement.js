@@ -1,7 +1,9 @@
 /* Préparer un test. Le même formulaire sert dans la fenêtre « Tester » et à la dernière étape de l'éditeur. */
 
-import {$, $$, esc, icone, iso, jour, memoire, nb, pluriel, riche, txt, typo} from "./outils.js";
-import {A, actif, bot, capitalExemple, kraken, unite} from "./donnees.js";
+import {$, $$, argent, esc, icone, iso, jour, memoire, nb, pluriel, riche, txt, typo} from "./outils.js";
+import {A, actif, bot, capitalExemple, champDe, kraken, lireReglage, unite} from "./donnees.js";
+import {conseilDepot, depotConseille} from "./conseils.js";
+import {nombresDe, parEtapes} from "./strategie.js";
 import {aide} from "./textes.js";
 
 const MAX_VALEURS = 12, MAX_COMBINAISONS = 36;    // mêmes limites que serveur.py
@@ -33,7 +35,7 @@ function coupure(du, au) {
    depart (facultatif) : {config: dates et capital à reprendre, varie: réglage à faire varier, valeurs: [...]} */
 
 export function formulaireTest(b, depart = {}, id = "t") {
-  const p = b.params, m = depart.config ? {...depart.config, verification: false} : memoire.lire("test", {}), lim = bornes(p.symbole);
+  const p = b.params, m = depart.config ? {verification: false, ...depart.config} : memoire.lire("test", {}), lim = bornes(p.symbole);
   const au = dansBornes(m.au || finParDefaut(lim), lim), du = dansBornes(m.du || debut(kraken() ? 4 : 5, au, lim), lim);
   const autres = A.champs.symbole.v.map(x => Array.isArray(x) ? x[0] : x).filter(s => s !== p.symbole);
   return `<form class="lancer" data-f="test" data-id="${b.id}">
@@ -46,6 +48,7 @@ export function formulaireTest(b, depart = {}, id = "t") {
     <div class="bloc"><h4>Dans quelles conditions ?</h4>
       <div class="cases-2"><div class="f"><label for="${id}-depot">Capital de départ, en euros</label><input id="${id}-depot" name="depot" type="number" min="${kraken() ? 10 : 1}" max="10000000" value="${m.depot || capitalExemple()}" required><small class="doux">De l'argent fictif. Mettez le montant que vous utiliseriez vraiment.</small></div>
       ${kraken() ? "" : `<div class="f"><label for="${id}-levier">Levier du compte</label><select id="${id}-levier" name="levier">${LEVIERS.map(x => `<option value="${x}" ${x === (m.levier || 30) ? "selected" : ""}>${x === 1 ? "1:1, sans levier" : "1:" + x}</option>`).join("")}</select><small class="doux">${riche("En Europe, un particulier est limité à 30 sur les grandes devises et à 20 sur l'or. [[levier|C'est quoi ?]]")}</small></div>`}</div>
+      ${depotConseille(p) ? `<div class="note rang" data-conseil hidden><p>${txt(conseilDepot(p))}</p><button type="button" class="b" data-a="depot" data-id="${depotConseille(p)}">Mettre ${argent(depotConseille(p), 0)}</button></div>` : ""}
       <fieldset class="f"><legend>Précision</legend><div class="seg">${precision(m)}</div><small class="doux">${kraken() ? "Si le stop et l'objectif sont touchés dans la même bougie, le mode rapide ne sait pas lequel est venu en premier." : riche("« Rapide » suffit pour chercher. Confirmez ensuite un bot prometteur avec les [[testreel|prix réels]].")}</small></fieldset></div>
     <div class="bloc"><h4>Aussi sur d'autres marchés ?</h4>
       <div class="puces-choix">${autres.map(s => `<label><input type="checkbox" name="symboles" value="${esc(s)}"><span>${esc(s)}</span></label>`).join("")}</div>
@@ -61,17 +64,22 @@ const precision = m => (kraken() ? [["fin", "1", "Toutes les 5 minutes", m.fin !
   : [["modele", "1", "Rapide", m.modele !== 4], ["modele", "4", "Prix réels, plus lent", m.modele === 4]])
   .map(([n, v, t, choisi]) => `<label><input type="radio" name="${n}" value="${v}" ${choisi ? "checked" : ""}><span>${t}</span></label>`).join("");
 
+/* Les nombres qu'un test peut faire varier : [titre, [[clé, description]]]. Ceux d'une stratégie par étapes d'abord. */
+const reglagesAEssayer = p => [
+  ...(parEtapes(p) ? nombresDe(p.recette).map(([titre, l]) => [`Stratégie, ${titre}`, l.map(([chemin, f]) => ["recette." + chemin, f])]) : []),
+  ...A.def.sections.map(s => [s.n, s.f.filter(f => f.t === "n" && actif(f, p)).map(f => [f.k, f])])].filter(x => x[1].length);
+
 /* Un réglage à faire varier, et ses valeurs */
 function axe(p, id, n, choisi, valeurs) {
-  const options = A.def.sections.map(s => [s.n, s.f.filter(f => f.t === "n" && actif(f, p))]).filter(x => x[1].length);
-  return `<div class="axe" data-axe="${n}" ${n ? "hidden" : ""}><div class="f"><label for="${id}-vk${n}">${n ? "Croisé avec un second réglage" : "Réglage à essayer"}</label><select id="${id}-vk${n}" name="vk${n}"><option value="">${n ? "Aucun" : "Aucun, tester le bot tel quel"}</option>${options.map(([t, l]) => `<optgroup label="${esc(t)}">${l.map(f => `<option value="${f.k}" ${f.k === choisi ? "selected" : ""}>${esc(f.l)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+  const options = reglagesAEssayer(p);
+  return `<div class="axe" data-axe="${n}" ${n ? "hidden" : ""}><div class="f"><label for="${id}-vk${n}">${n ? "Croisé avec un second réglage" : "Réglage à essayer"}</label><select id="${id}-vk${n}" name="vk${n}"><option value="">${n ? "Aucun" : "Aucun, tester le bot tel quel"}</option>${options.map(([t, l]) => `<optgroup label="${esc(t)}">${l.map(([k, f]) => `<option value="${k}" ${k === choisi ? "selected" : ""}>${esc(f.l)}</option>`).join("")}</optgroup>`).join("")}</select></div>
     <div class="f valeurs-axe" ${choisi ? "" : "hidden"}><label for="${id}-vv${n}">Valeurs, séparées par un point-virgule</label><input id="${id}-vv${n}" name="vv${n}" value="${choisi ? (valeurs || proposer(choisi, p)).map(x => nb(x)).join(" ; ") : ""}" autocomplete="off"><small class="doux">${choisi ? actuel(choisi, p) : ""}</small></div></div>`;
 }
-const actuel = (k, p) => `Réglage actuel du bot : ${nb(p[k])} ${txt(unite(A.champs[k], p))}`.trim() + ".";
+const actuel = (k, p) => `Réglage actuel du bot : ${nb(lireReglage(k, p))} ${txt(unite(champDe(k, p), p) || "")}`.trim() + ".";
 /* Valeurs courantes de ce réglage, avec celle du bot */
 function proposer(k, p) {
-  const f = A.champs[k], c = aide(k, p)?.courant || [p[k] * .5, p[k] * 1.5].map(x => +(Math.round(x / f.pas) * f.pas).toFixed(4));
-  return [...new Set([...c, p[k]])].filter(x => x >= f.min && x <= f.max).sort((a, b) => a - b);
+  const f = champDe(k, p), v = lireReglage(k, p), c = aide(k, p)?.courant || (v ? [v * .5, v * 1.5] : [f.pas, f.pas * 2]).map(x => +(Math.round(x / f.pas) * f.pas).toFixed(4));
+  return [...new Set([...c, v])].filter(x => x >= f.min && x <= f.max).sort((a, b) => a - b);
 }
 
 /* ---------------- Lecture et compte ---------------- */
@@ -87,9 +95,9 @@ export function lireTest(form) {
 }
 
 /* Ce qui cloche dans les valeurs à essayer, en une phrase */
-function probleme(variantes) {
+function probleme(variantes, p) {
   for (const v of variantes) {
-    const f = A.champs[v.k];
+    const f = champDe(v.k, p);
     if (!v.valeurs.length) return `Indiquez les valeurs à essayer pour « ${f.l} ».`;
     if (v.valeurs.some(Number.isNaN)) return "Séparez les valeurs par des points-virgules : 1,5 ; 2 ; 3.";
     if (v.valeurs.length > MAX_VALEURS) return `${MAX_VALEURS} valeurs au plus par réglage.`;
@@ -118,9 +126,11 @@ export function suivreTest(form, change) {
     ? `<div><b>Réglage</b><span>${jour(c.du)} au ${jour(coupure(c.du, c.au))}</span></div><div><b>Vérification</b><span>au ${jour(c.au)}</span></div>`
     : `<div class="seul"><b>Une seule période</b><span>${jour(c.du)} au ${jour(c.au)}, sans vérification</span></div>`;
 
-  const souci = probleme(c.variantes), deux = c.verification ? 2 : 1, marches = 1 + c.symboles.length;
+  const conseil = $("[data-conseil]", form);
+  if (conseil) conseil.hidden = c.depot >= depotConseille(p);
+  const souci = probleme(c.variantes, p), deux = c.verification ? 2 : 1, marches = 1 + c.symboles.length;
   // Les réglages actuels du bot sont déjà testés : ils ne comptent pas deux fois
-  const essais = c.variantes.length && !souci ? c.variantes.reduce((a, v) => a * v.valeurs.length, 1) - (c.variantes.every(v => v.valeurs.includes(p[v.k])) ? 1 : 0) : 0, total = marches * deux + essais;
+  const essais = c.variantes.length && !souci ? c.variantes.reduce((a, v) => a * v.valeurs.length, 1) - (c.variantes.every(v => v.valeurs.includes(lireReglage(v.k, p))) ? 1 : 0) : 0, total = marches * deux + essais;
   const detail = [marches > 1 && pluriel(marches, "marché"), c.verification && "2 périodes", essais && pluriel(essais, "variante")].filter(Boolean).join(", ");
   const suite = total > 1 ? "Ils passent l'un après l'autre : vous pouvez fermer la page." : "Vous pouvez fermer la page pendant qu'il tourne.";
   $(".compte", form).innerHTML = typo(souci ? `<span class="moins">${txt(souci)}</span>` : `<b>${pluriel(total, "test")}</b>${detail ? ` : ${detail}` : ""}. ${suite}`);

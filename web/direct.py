@@ -8,6 +8,7 @@ graphique et échange avec cette page par fichiers, dans MQL5\Files\cairn :
     consignes.csv      écrit ici : le compte relié, les bots en service, leurs réglages, marche, pause ou fermer
     etat.csv           écrit par le robot chaque seconde : compte, prix, ordres et trades en cours
     symboles.csv       écrit par le robot : les symboles du courtier
+    news.csv           écrit par le robot : les annonces économiques des prochains jours (voir News.mqh)
     journal\<bot>.csv  écrit par le robot : chaque bougie et chaque décision, comme pendant un test (voir rejeu.py)
 
 Un « service » est un bot mis en route sur un compte. Il garde une copie des réglages : modifier le bot ensuite
@@ -24,10 +25,13 @@ import base
 import moteur
 import reglages
 import rejeu
+import strategie
 
 PERIODES = {"M5": 5, "M15": 15, "M30": 30, "H1": 16385, "H4": 16388, "D1": 16408}    # numéros de MetaTrader
 # Ce que la page demande, et le numéro compris par le robot. « fin » : aucune nouvelle entrée, retiré dès que son trade est fini.
 CONSIGNES = {"marche": 0, "pause": 1, "fin": 1, "fermer": 2}
+# Ce qu'elle demande pour le trade en cours seulement, le bot restant en service, et le mot compris par le robot
+GESTES = {"fermertrade": "fermer", "proteger": "proteger"}
 MAGIQUE = 50_300_000     # chaque service signe ses ordres avec ce nombre plus son numéro
 MAX_SERVICES = 20        # bots en service au plus sur un compte
 SILENCE = 15             # secondes sans nouvelle avant de dire que le robot ne répond plus
@@ -64,20 +68,21 @@ def analyser_etat(texte):
             etat["bots"][c[1]]["fermee"] = [rejeu.nombre(x) for x in c[3:-1]]
         elif c[0] in ("COURS", "ORDRE", "TRADE"):
             noms = {"COURS": ("d", "ouverture", "haut", "bas", "cloture", "bid", "ask"), "ORDRE": ("sens", "lots", "entree", "stop", "objectif"),
-                    "TRADE": ("sens", "lots", "entree", "stop", "objectif", "gain")}[c[0]]
+                    "TRADE": ("sens", "lots", "entree", "stop", "objectif", "gain", "position")}[c[0]]
             etat["bots"][c[1]][c[0].lower()] = dict(zip(noms, (rejeu.nombre(x) for x in c[2:])))
     return etat
 
 
 class Journal:
-    """Journal d'un bot en service, lu au fur et à mesure que le robot l'écrit."""
+    """Journal d'un bot en service, lu au fur et à mesure que le robot l'écrit. complet : toutes les bougies, avec leur détail."""
 
-    def __init__(self, fichier):
-        self.fichier, self.lu = fichier, 0           # lu : octets déjà lus
+    def __init__(self, fichier, complet=False):
+        self.fichier, self.complet, self.lu = fichier, complet, 0     # lu : octets déjà lus
         self.minutes = self.chiffres = 0
         self.colonnes = []
         self.dates, self.bougies, self.debut = [], [], 0    # debut : rang de la première bougie depuis la mise en service
         self.evenements = []
+        self.trades, self._ouvert = [], None         # trades finis, dans l'ordre, et celui qui est en cours. Heures du courtier
         self.bilan = {"trades": 0, "gagnants": 0, "gain": 0.0}
         self.tient = ""                              # « ordre » en attente ou « trade » ouvert, d'après les événements
 
@@ -85,7 +90,7 @@ class Journal:
         try:
             taille = self.fichier.stat().st_size
             if taille < self.lu:                     # fichier remplacé : tout relire
-                self.__init__(self.fichier)
+                self.__init__(self.fichier, self.complet)
             if taille > self.lu:
                 with self.fichier.open("rb") as f:
                     f.seek(self.lu)
@@ -94,7 +99,8 @@ class Journal:
                 self.lu += len(brut)
                 for ligne in brut.decode("ascii", "replace").splitlines():
                     self.ajouter(ligne.split(";"))
-                del self.bougies[:-GARDEES]
+                if not self.complet:
+                    del self.bougies[:-GARDEES]
         except OSError:
             pass                                     # pas encore créé, ou occupé : la prochaine lecture le retrouvera
         return self
@@ -108,13 +114,18 @@ class Journal:
                 return
             self.debut += bougie[self.colonnes.index("situation")] == rejeu.AVANT
             self.dates.append(bougie[0])
-            self.bougies.append(bougie)
+            self.bougies.append(bougie + [rejeu.details(c[-1])] if self.complet else bougie)
         elif c[0] == "E" and len(c) > 3 and c[2] in rejeu.EVENEMENTS:
             e = {"d": int(c[1]), "q": c[2], **dict(zip(rejeu.EVENEMENTS[c[2]], map(rejeu.nombre, c[3:])))}
             self.evenements.append(e)
             if e["q"] in ("ordre", "entree"):
                 self.tient = "ordre" if e["q"] == "ordre" else "trade"
-            elif e["q"] in ("sortie", "annule", "refus"):
+            if e["q"] == "entree":
+                self._ouvert = {"du": e["d"], "sens": e["sens"], "lots": e["lots"], "entree": e["prix"], "stop": e["stop"], "objectif": e["objectif"]}
+            elif e["q"] == "sortie" and self._ouvert:
+                self.trades.append({**self._ouvert, "au": e["d"], "sortie": e["prix"], "gain": e["gain"], "raison": e["raison"]})
+                self._ouvert = None
+            if e["q"] in ("sortie", "annule", "refus"):
                 self.tient = ""
             if e["q"] == "sortie":
                 self.bilan["trades"] += 1
@@ -134,6 +145,7 @@ class Compte:
         self.vu = time.time()                        # dernières nouvelles du robot, ou dernière demande d'ouverture
         self.ouvert = True                           # MetaTrader tourne, d'après la dernière ronde de surveillance
         self._lu, self._etat = None, None
+        self._avance = 0                             # avance de l'heure du courtier sur la vraie, en secondes
         self._journaux = {}
         self._vides = {}                             # service arrêté : depuis quand il n'a plus ni ordre ni trade
 
@@ -182,13 +194,21 @@ class Compte:
                 lu = analyser_etat(fichier.read_text("cp1252", errors="replace"))
                 if lu:
                     self._etat, self._lu = lu, (s.st_mtime_ns, s.st_size)
+                    self._avance = round((lu["horloge"] - s.st_mtime) / 900) * 900     # Windows date le fichier : un quart d'heure de précision suffit
         except OSError:
             pass                                     # le robot est en train de le remplacer
         return self._etat
 
+    def vraie_heure(self, d):
+        """Une heure du courtier, en secondes, ramenée à la vraie."""
+        return d - self._avance
+
+    def fichier_journal(self, ident):
+        return self.echange / "journal" / f"{ident}.csv"
+
     def journal(self, ident):
         if ident not in self._journaux:
-            self._journaux[ident] = Journal(self.echange / "journal" / f"{ident}.csv")
+            self._journaux[ident] = Journal(self.fichier_journal(ident))
         return self._journaux[ident].lire()
 
     def symboles(self):
@@ -203,24 +223,36 @@ class Compte:
             return {}                                # liste d'un autre courtier
         return {x[1]: {"min": float(x[2]), "permis": x[3] == "1", "texte": x[4]} for x in c}
 
+    def annonces(self, jours=7):
+        """Annonces économiques d'aujourd'hui et des prochains jours, à l'heure du courtier. None tant que le robot ne les a pas copiées."""
+        etat = self.etat()
+        try:
+            lignes = (self.echange / "news.csv").read_text("cp1252", errors="replace").splitlines()
+        except OSError:
+            return None
+        if not etat or not lignes or lignes[-1] != "FIN":
+            return None
+        debut = etat["horloge"] // 86400 * 86400
+        c = [l.split(";", 4) for l in lignes if l.startswith("N;")]
+        return sorted(({"d": int(x[1]), "devise": x[2], "importance": int(x[3]), "nom": x[4]} for x in c if len(x) == 5 and debut <= int(x[1]) < debut + jours * 86400),
+                      key=lambda x: (x["d"], -x["importance"]))
+
     def ecrire_consignes(self):
         """Le robot relit ce fichier deux fois par seconde. Il est remplacé d'un seul coup, et seulement s'il change."""
-        lignes = [f"COMPTE;{base.compte(self.nom)['numero'] or 0}"]
-        for s in base.services(self.nom, en_cours=True):
+        lignes, services = [f"COMPTE;{base.compte(self.nom)['numero'] or 0}"], base.services(self.nom, en_cours=True)
+        for s in services:
             lignes.append(f"BOT;{s['id']};{MAGIQUE + s['n']};{s['symbole']};{PERIODES[s['params']['periode']]};{CONSIGNES[s['consigne']]}")
             lignes += [f"R;{k};{v}" for k, v in reglages.vers_mql(s["params"]).items()]
+            if s["params"].get("setup") == "etapes":
+                lignes += strategie.lignes(s["params"]["recette"])
+        # Le numéro du trade suit la demande : elle ne peut pas toucher le trade suivant
+        lignes += [f"GESTE;{s['id']};{geste};{s[geste]}" for s in services for geste in GESTES.values() if s[geste]]
         contenu = "\r\n".join([*lignes, "FIN", ""]).encode("cp1252")
         fichier = self.echange / "consignes.csv"
         if fichier.exists() and fichier.read_bytes() == contenu:
             return
         self.echange.mkdir(parents=True, exist_ok=True)
-        provisoire = fichier.with_suffix(".tmp")
-        provisoire.write_bytes(contenu)
-        for _ in range(20):
-            try:
-                return os.replace(provisoire, fichier)
-            except PermissionError:                  # le robot est en train de le lire
-                time.sleep(0.1)
+        base.remplacer(fichier, contenu)             # en cas d'échec, la surveillance recommence deux secondes plus tard
 
     # --- Ce que la page affiche ---
 
@@ -340,7 +372,7 @@ def mettre_en_service(nom, bot, symbole, auteur):
     e = c.etat()
     if not e or e["verdict"] != "ok":
         raise Refus("Ce compte n'est pas prêt : reliez-le d'abord.")
-    if not any(t["bot"] == bot["id"] and t["etat"] == "termine" and t["params"] == bot["params"] for t in base.tests()):
+    if not any(t["bot"] == bot["id"] and t["etat"] == "termine" and reglages.identiques(t["params"], bot["params"]) for t in base.tests()):
         raise Refus("Testez d'abord ce bot avec ses réglages actuels.")
     s = c.symboles().get(symbole)
     if not s:
@@ -372,6 +404,16 @@ def demander(service, consigne):
         return
     with _verrou:
         base.changer_consigne(service["id"], consigne)
+        COMPTES[service["compte"]].ecrire_consignes()
+
+
+def demander_geste(service, geste, position):
+    """Ferme le trade en cours, ou ramène son stop au prix d'entrée. Le bot reste en service."""
+    trade = (apercu(service)["etat"] or {}).get("trade")
+    if not trade or not position or trade.get("position") != position:
+        raise Refus("Ce trade vient de se fermer, ou MetaTrader ne répond plus. La page va se mettre à jour.")
+    with _verrou:
+        base.demander_geste(service["id"], GESTES[geste], position)
         COMPTES[service["compte"]].ecrire_consignes()
 
 
@@ -414,12 +456,19 @@ def apercu(service):
         b = e["bots"].get(service["id"]) if e and e["verdict"] == "ok" else None
         if b and b.get("fermee") and j.colonnes:     # ce qu'il faisait à la dernière bougie fermée : numéros dans recit.js
             b = {**b, "situation": b["fermee"][j.colonnes.index("situation")]}
-        return {**{k: service[k] for k in ("id", "compte", "numero", "devise", "bot", "nom", "auteur", "params", "symbole", "consigne", "cree", "fini")},
+        return {**{k: service[k] for k in ("id", "compte", "numero", "devise", "bot", "nom", "auteur", "params", "symbole", "consigne", "cree", "fini", "fermer", "proteger")},
                 "etat": b, "tient": j.tient, "bilan": dict(j.bilan), "dernier": j.evenements[-1] if j.evenements else None}
 
 
 def liste():
     return {"comptes": [c.resume() for c in COMPTES.values()], "services": [apercu(s) for s in base.services()]}
+
+
+def trades(nom=None):
+    """Tous les trades finis, le plus récent d'abord. Heures du courtier, en secondes."""
+    with _verrou:
+        return sorted(({"service": s["id"], **{k: s[k] for k in ("compte", "devise", "bot", "nom", "symbole")}, **t}
+                       for s in base.services(nom) for t in COMPTES[s["compte"]].journal(s["id"]).trades), key=lambda t: t["au"], reverse=True)
 
 
 def suivre(service, depuis, evenements, au_plus=400):
@@ -452,11 +501,13 @@ def suivre(service, depuis, evenements, au_plus=400):
 
 
 def bref():
-    """Pour toutes les pages : les bots en service, et le nombre de ceux que le robot ne suit plus."""
-    en_cours = base.services(en_cours=True)
+    """Pour toutes les pages : les bots en service, le nombre de ceux que le robot ne suit plus, et les comptes à montrer dans le journal."""
+    tous = base.services()
+    en_cours = [s for s in tous if not s["fini"]]
     etapes = {nom: COMPTES[nom].etape() for nom in {s["compte"] for s in en_cours}}
     return {"services": [{k: s[k] for k in ("id", "bot", "compte", "symbole", "consigne")} for s in en_cours],
-            "perdus": sum(etapes[s["compte"]] not in ("ok", "demarre") for s in en_cours)}
+            "perdus": sum(etapes[s["compte"]] not in ("ok", "demarre") for s in en_cours),
+            "comptes": [nom for nom, c in COMPTES.items() if nom == "demo" or c.existe() or any(s["compte"] == nom for s in tous)]}
 
 
 # ---------------------------------------------------------------------------

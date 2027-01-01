@@ -9,6 +9,7 @@
 
 import {esc, nb} from "./outils.js";
 import {A, actif, enjeu, libelle, ordreAttend, unite} from "./donnees.js";
+import {defBloc, parcourir, parEtapes} from "./strategie.js";
 
 /* ---------------- Fabriquer des bougies ---------------- */
 
@@ -89,7 +90,70 @@ const SCENES = {
     return {b, signal: s, e, entree, stop: bas - .12, basRecent: bas, periodes: [6, 14, 3.9, 4.4],
             reperes: {2: [s - Math.min(p.pDelai, 8) / 2 + .5, "conditions"], 3: [e, entree], 4: [e - 5, bas - .12]}};
   },
+  etapes: scenePasAPas,
 };
+
+/* Stratégie par étapes : la forme du dessin vient du premier événement attendu, et chaque numéro est une étape du déclencheur.
+   ou : la bougie où chaque bloc se produit. Le bot entre sur celle de la dernière étape. */
+const FORMES = {
+  // Le prix descend chercher un ancien creux, puis repart
+  rejet() {
+    const c = [1, 1.4, 1.15, .75, .35, .8, 1.25, 1.1, 1.7, 2.2, 2.05, 2.6, 2.9, 2.6, 2.75, 2.2, 1.7, 1.85, 1.2, .7, .42, .95, .75, 1.35], b = bougies(c, .26);
+    b[4].l = .1; b[20].l = -.42; b[21].h = 1.12; b[22].l = .6;
+    return {b, zone: {de: 4, bas: -.08, haut: .55}, niveau: {prix: .1, de: 4}, stop: -.55, bas: i => b[i].l - .3, defaut: 20,
+            ou: {rsi_divergence: 21, rsi_repasse: 21, bande_retour: 21, bougie: 21, cassure_pivot: 23, cassure_range: 23, macd_croise: 23, moyennes_croisent: 23}};
+  },
+  // Le prix sort d'un range
+  cassure() {
+    const c = [1, 1.35, .9, .5, .75, .35, .8, 1.3, 1.1, 1.45, 1, .6, .85, .45, .9, 1.2, .95, 1.4, 1.25, 2.05, 1.9, 1.72, 2.3], b = bougies(c, .24);
+    b.slice(0, 19).forEach(x => { x.h = Math.min(x.h, 1.6); x.l = Math.max(x.l, .2); });
+    b[9].h = 1.6;
+    return {b, zone: {de: 0, bas: .2, haut: .62}, niveau: {prix: 1.6, de: 1}, stop: .05, bas: i => i === 19 ? b[i].h + .3 : b[i].l - .3, defaut: 19, ou: {balayage: 21, meche: 21, touche_moyenne: 21, bougie: 22, rsi_repasse: 22, macd_croise: 22}};
+  },
+  // Dans une tendance, le prix revient sur sa moyenne
+  repli() {
+    const c = [-1.2, -.95, -1.1, -.7, -.5, -.65, -.25, 0, -.15, .3, .5, .35, .75, 1, .85, 1.25, 1.5, 1.4, 1.8, 2.1, 1.95, 1.7, 1.5, 2.05], b = bougies(c, .26), m = moyenne(c, 9, -1.9);
+    b[22].l = m[22] - .08; b[23].l = 1.42;
+    return {b, moyennes: true, periodes: [9, 22, -1.9, -2.8], zone: {de: 15, bas: m[22] - .3, haut: m[22] + .15}, stop: m[22] - .55, bas: i => b[i].l - .3, defaut: 22,
+            ou: {bougie: 23, macd_croise: 23, rsi_repasse: 23, cassure_pivot: 23}};
+  },
+  // Le prix tombe vite, presque sans s'arrêter
+  chute() {
+    const c = [3.3, 3.6, 3.45, 3.8, 3.65, 3.95, 3.8, 4, 3.75, 3.9, 3.6, 3.7, 3.35, 3, 3.1, 2.6, 2.15, 2.3, 1.7, 1.2, 1.3, .7, .2], b = bougies(c, .26);
+    return {b, zone: {de: 11, bas: -.3, haut: .45}, stop: -1.5, bas: i => b[i].l - .7, defaut: 22, ou: {}};
+  },
+  // Deux moyennes se croisent après une baisse
+  croise() {
+    const c = [3.4, 3.1, 3.25, 2.8, 2.5, 2.65, 2.1, 1.8, 1.95, 1.4, 1.05, 1.2, .7, .35, .5, .05, -.2, -.3, .1, .3, .25, .75, 1.1], b = bougies(c, .28);
+    return {b, moyennes: true, periodes: [6, 14, 3.9, 4.4], zone: {de: 14, bas: -.55, haut: .1}, stop: -.75, bas: i => b[i].l - .35, defaut: 22, ou: {}};
+  },
+};
+const FORME_DE = {balayage: "rejet", meche: "rejet", rsi_divergence: "rejet", rsi_repasse: "rejet", bande_retour: "rejet", cassure_range: "cassure", bande_sortie: "cassure", cassure_pivot: "cassure",
+  touche_moyenne: "repli", bougie: "repli", moyennes_croisent: "croise", macd_croise: "croise"};
+
+/* Un RSI qui ne doit pas dépasser une valeur basse : le prix vient de tomber vite */
+const rsiBas = b => b.bloc === "rsi" && b.mini <= 0 && b.maxi <= 45;
+
+function scenePasAPas(p) {
+  const r = p.recette, blocs = r.etapes.flatMap(e => e.blocs), codes = blocs.map(b => b.bloc), premiere = codes.map(c => FORME_DE[c]).find(Boolean) || blocs.some(rsiBas) && "chute";
+  const nom = r.zones.length && (!premiere || premiere === "cassure" && codes[0] === "cassure_pivot") ? "rejet" : premiere || "repli", s = FORMES[nom]();
+  // Chaque étape sur sa bougie, jamais avant la précédente ; des numéros trop proches s'écartent vers la gauche
+  const reperes = {}, places = r.etapes.reduce((l, e) => [...l, Math.max(l[l.length - 1] || 0, ...e.blocs.map(b => s.ou[b.bloc] ?? s.defaut).slice(0, 1))], []), e = places[places.length - 1] ?? s.defaut;
+  places.reduceRight((suivant, i, k) => { const x = Math.min(i, suivant - 2.5); reperes[k + 1] = [x, s.bas(i)]; return x; }, Infinity);
+  const entree = s.b[e].c, voir = codes.includes("balayage") || nom === "cassure";
+  return {...s, b: s.b.slice(0, e + 1), signal: e, e, entree, stop: Math.min(s.stop, entree - .8), reperes, plongeon: places[r.etapes.findIndex(x => x.blocs.some(rsiBas))], niveau: voir ? {...s.niveau, a: e} : null, zone: r.zones.length ? {...s.zone, a: e} : null};
+}
+
+/* Ce que le schéma montre d'une stratégie par étapes, en plus des prix */
+const blocDe = (p, ...codes) => parEtapes(p) ? parcourir(p.recette).map(x => x.bloc).find(b => codes.includes(b.bloc)) : null;
+/* Moyennes tracées avec les bougies : leurs durées, puis la bougie sur laquelle elles se lisent (vide : celle du bot) */
+const blocMoyennes = p => blocDe(p, "touche_moyenne", "moyennes_croisent", "moyennes", "prix_moyenne", "pente", "zone_moyenne", "zone_meche");
+export function moyennesDe(p) {
+  if (!parEtapes(p)) return [p.emaRapide, p.emaLente];
+  const b = blocMoyennes(p);
+  return b ? [b.periode || b.rapide || b.m1, b.lente || b.m3 || b.m2].filter(Boolean) : [];
+}
+export const bougieMoyennes = p => blocMoyennes(p)?.duree || "";
 
 /* Conditions de la stratégie personnelle, dans l'ordre du formulaire */
 const CONDITIONS = [["pCroise", "Moyennes croisées"], ["pTouche", "Rebond sur la moyenne"], ["pRsi", "RSI repassé"], ["pMacd", "MACD croisé"],
@@ -128,7 +192,7 @@ function construire(p) {
    detail : "grand" (cotes, repères et légende), "carte" (zones seulement) ou "mini" (vignette). */
 export function plan(p, {largeur = 420, hauteur = 300, sens = 1, detail = "grand", capital = 0, numeros = true} = {}) {
   const m = construire(p), grand = detail === "grand", mini = detail === "mini";
-  const vues = mini ? [] : volets(p, m).filter(v => grand || v.carte);
+  const vues = mini ? [] : volets(p, m, sens).filter(v => grand || v.carte);
   const marge = grand ? {h: 30, d: 112, b: 24, g: 8} : {h: 6, d: 6, b: 6, g: 6}, ecart = 8;
   const hVolets = vues.reduce((t, v) => t + v.h + ecart, 0), H = hauteur, hPrix = H - marge.h - marge.b - hVolets, L = largeur - marge.g - marge.d;
 
@@ -142,16 +206,16 @@ export function plan(p, {largeur = 420, hauteur = 300, sens = 1, detail = "grand
   const zone = (nom, a, b, i) => `<rect class="${nom === "stop" ? "z-perte" : "z-gain"}" data-p="${nom}" x="${f(X(m.e))}" y="${f(Math.min(Y(a), Y(b)))}" width="${f(droite - X(m.e))}" height="${f(Math.abs(Y(a) - Y(b)))}"/>`;
   const ligne = (v, de, classe, nom) => `<path class="${classe}" data-p="${nom}" d="M${f(X(de))} ${f(Y(v))}H${f(droite)}"/>`;
   const courbe = (t, classe, nom) => `<path class="${classe}" data-p="${nom}" d="${t.map((v, i) => `${i ? "L" : "M"}${f(X(i))} ${f(Y(v))}`).join("")}"/>`;
-  const suivreTendance = m.moyennes || p.filtreTendance || p.setup === "perso" && (p.pCroise || p.pTouche);
+  const parPas = parEtapes(p), durees = moyennesDe(p), suivreTendance = parPas ? m.moyennes && durees.length : m.moyennes || p.filtreTendance || p.setup === "perso" && (p.pCroise || p.pTouche);
 
   let s = "";
   if (grand) s += grille(marge.g, haut, L, hPrix);
   s += `<g clip-path="url(#${id})">` + zone("objectif", 0, m.ratio) + zone("stop", 0, -1);
   if (m.zone) s += `<rect class="z-signal" data-p="zone" x="${f(X(m.zone.de) - pas / 2)}" y="${f(Math.min(Y(m.dans(m.zone.haut)), Y(m.dans(m.zone.bas))))}" width="${f(X(m.zone.a) - X(m.zone.de) + pas)}" height="${f(Math.abs(Y(m.dans(m.zone.haut)) - Y(m.dans(m.zone.bas))))}"/>`;
   if (m.niveau) s += `<path class="l-niveau" data-p="niveau" d="M${f(X(m.niveau.de) - pas)} ${f(Y(m.dans(m.niveau.prix)))}H${f(X(m.niveau.a) + pas * 1.5)}"/>`;
-  if (p.setup === "perso" && p.pBande && !mini) s += bandes(m, X, Y);
+  if ((p.setup === "perso" && p.pBande || blocDe(p, "bande_retour", "bande_sortie")) && !mini) s += bandes(m, X, Y);
   if (p.setup === "perso" && p.pCassure && grand) { const n = Math.max(...m.b.slice(m.signal - 9, m.signal).map(x => x.h)); s += `<path class="l-niveau" data-p="conditions" d="M${f(X(m.signal - 9))} ${f(Y(n))}H${f(X(m.signal) + pas)}"/>`; }
-  if (suivreTendance) s += courbe(m.lente, "l-lente", "lente") + courbe(m.rapide, "l-rapide", "rapide");
+  if (suivreTendance) s += (durees.length > 1 ? courbe(m.lente, "l-lente", "lente") : "") + courbe(m.rapide, "l-rapide", "rapide");
   s += dessinerBougies(m, X, Y, pas, mini);
   if (ordreAttend(p)) s += `<path class="l-ordre" data-p="ordre entree" d="M${f(X(m.signal))} ${f(Y(0))}H${f(X(m.e))}"/>`;
   if (!mini) s += ligne(0, m.e, "l-entree", "entree") + ligne(m.ratio, m.e, "l-objectif", "objectif");
@@ -168,7 +232,7 @@ export function plan(p, {largeur = 420, hauteur = 300, sens = 1, detail = "grand
 
   if (grand) {
     s += cotes(p, m, Y, droite, capital, haut, fond + (vues.length ? 4 : 18));
-    s += legende(p, m, marge, suivreTendance);
+    s += legende(p, m, marge, suivreTendance ? durees : [], sens);
     s += `<g class="mesure" data-p="bougie"><path d="M${f(X(1) - pas / 2)} ${H - 13}v6m0-3h${f(pas)}m0-3v6"/><text x="${f(X(1) + pas / 2 + 6)}" y="${H - 6}">1 bougie = ${esc(libelle("periode", p.periode))}</text></g>`;
     if (p.duree) s += `<g data-p="duree"><path class="l-duree" d="M${f(droite - 1)} ${haut}V${fond}"/><text class="t-note" x="${f(droite - 6)}" y="${H - 6}" text-anchor="end">fermé après ${nb(p.dureeH)} h au plus</text></g>`;
   }
@@ -178,7 +242,7 @@ export function plan(p, {largeur = 420, hauteur = 300, sens = 1, detail = "grand
   for (const v of vues) { s += v.dessin(y, X, pas, marge.g, L, ancres, grand); y += v.h + ecart; }
   if (grand && numeros) s += Object.entries(m.reperes).map(([n, [i, v]]) => {
     const cy = typeof v === "string" ? ancres[v] : Math.min(fond - 10, Math.max(haut + 10, Y(m.dans(v))));
-    return cy === undefined ? "" : `<g class="repere" data-n="${n}"><circle cx="${f(Math.max(marge.g + 10, X(i)))}" cy="${f(cy)}" r="9"/><text x="${f(Math.max(marge.g + 10, X(i)))}" y="${f(cy + 4)}" text-anchor="middle">${n}</text></g>`;
+    return cy === undefined ? "" : `<g class="repere" data-n="${n}" data-p="etape-${n}"><circle cx="${f(Math.max(marge.g + 10, X(i)))}" cy="${f(cy)}" r="9"/><text x="${f(Math.max(marge.g + 10, X(i)))}" y="${f(cy + 4)}" text-anchor="middle">${n}</text></g>`;
   }).join("");
 
   const nom = `${sens > 0 ? "Achat" : "Vente"} : ${libelle("setup", p.setup)}, objectif à ${nb(p.ratio)} fois le risque`;
@@ -218,11 +282,15 @@ function cotes(p, m, Y, x, capital, haut, bas) {
     + lignes.map(e => `<g class="etiquette ${e.nom}" data-p="${e.nom}"><path d="M${x + 2} ${f(e.y)}h4"/><text x="${x + 20}" y="${f(e.t + 12)}"><tspan class="fort">${e.titre}</tspan>${e.sous.filter(Boolean).map(t => `<tspan x="${x + 20}" dy="14">${esc(t)}</tspan>`).join("")}</text></g>`).join("");
 }
 
-function legende(p, m, marge, moyennes) {
+function legende(p, m, marge, durees, sens) {
   let x = marge.g, s = "";
-  const mot = (classe, nom, texte) => { const l = texte.length * 6.3 + 44; s += `<g data-p="${nom}"><path class="${classe}" d="M${x} 13h20"/><text class="t-legende" x="${x + 26}" y="17">${esc(texte)}</text></g>`; x += l; };
-  if (moyennes) { mot("l-rapide", "rapide", `Moyenne ${nb(p.emaRapide)}`); mot("l-lente", "lente", `Moyenne ${nb(p.emaLente)}`); }
-  if (m.niveau) mot("l-niveau", "niveau", p.srMode === "cassure" ? "Ancien sommet" : "Ancien creux");
+  const parPas = parEtapes(p), haut = parPas ? (m.niveau?.prix > 1) === sens > 0 : p.srMode === "cassure";
+  const mot = (classe, nom, texte) => { const l = texte.length * 6.3 + 44; s += `<g data-p="${nom}">${classe ? `<path class="${classe}" d="M${x} 13h20"/>` : `<rect class="z-signal fort" x="${x}" y="7" width="20" height="12"/>`}<text class="t-legende" x="${x + 26}" y="17">${esc(texte)}</text></g>`; x += l; };
+  durees.forEach((n, i) => mot(i ? "l-lente" : "l-rapide", i ? "lente" : "rapide", `Moyenne ${nb(n)}`));
+  if (m.niveau) mot("l-niveau", "niveau", parPas && m.niveau.prix > 1 ? (haut ? "Haut du range" : "Bas du range") : haut ? "Ancien sommet" : "Ancien creux");
+  if (parPas && m.zone) mot("", "zone", defBloc(p.recette.zones[0].bloc).n);
+  if (blocDe(p, "bande_retour", "bande_sortie")) mot("l-bande", "conditions", "Bandes de Bollinger");
+  if (parPas) return s;
   if (p.tendanceSup && p.tendanceSup !== "non") s += `<g data-p="fond"><text class="t-legende" x="${x}" y="17">Tendance de fond : ${esc(libelle("tendanceSup", p.tendanceSup))}</text></g>`;
   return s;
 }
@@ -236,20 +304,24 @@ function bandes(m, X, Y) {
   return `<path class="l-bande" data-p="conditions" d="${l(0)}"/><path class="l-bande" data-p="conditions" d="${l(1)}"/>`;
 }
 
-/* Volets sous les prix. Chaque volet sait se dessiner à partir de la hauteur y. */
-function volets(p, m) {
-  const v = [];
-  const rsi = p.setup === "rsi" ? {seuil: p.rsiBas, forme: "seuil"} : p.setup !== "rsi" && p.filtreRsi && actif(A.champs.filtreRsi, p) ? {seuil: p.frsiMax, bas: p.frsiMin, forme: "filtre"} : null;
+/* Volets sous les prix. Chaque volet sait se dessiner à partir de la hauteur y.
+   Les valeurs du RSI sont celles d'un achat : pour une vente, tout le volet se retourne, et 20 devient 80. */
+function volets(p, m, sens) {
+  const v = [], rsi = rsiDe(p, sens), volume = volumeDe(p);
   if (rsi) v.push({h: 54, carte: true, dessin: (y, X, pas, g, L, ancres, grand) => {
-    const n = m.b.length, H = 54, T = r => y + (100 - r) / 100 * H;
+    const n = m.b.length, H = 54, T = r => y + (sens > 0 ? 100 - r : r) / 100 * H, dit = r => nb(sens > 0 ? r : 100 - r);
     const forme = [34, 38, 33, 40, 36, 42, 37, 40, 32, 34, 25, 18, 20, 9, 1, 3, -4, -9, -7, -11, -8, -5, 4, 14, 22, 18, 27, 30, 26, 34, 38, 33, 40, 42, 38, 44];
     const milieu = Math.min(rsi.seuil - 8, Math.max(rsi.bas + 6, 52));
-    const val = Array.from({length: n}, (_, i) => rsi.forme === "seuil" ? Math.min(96, Math.max(4, rsi.seuil + forme[Math.min(forme.length - 1, i)] * (i > 20 ? 1 : .95)))
+    // Divergence : un premier creux au départ, un second un peu plus haut au moment du signal. Plongeon : le seuil est franchi à l'étape du RSI.
+    const ici = m.plongeon ?? m.signal, lien = rsi.forme === "divergence" ? [[0, 45], [4, 20], [11, 64], [m.signal - 3, 33], [m.signal, 47], [n - 1, 66]]
+      : [[0, 50], [3, 60], [ici - 13, 52], [ici - 10, 57], [ici - 4, rsi.seuil + 14], [ici, rsi.seuil - 4], [ici + 6, 45], [n - 1, 62]], entre = i => { const k = lien.findIndex(([x]) => x >= i), [x1, y1] = lien[Math.max(0, k - 1)], [x2, y2] = lien[k]; return x2 === x1 ? y2 : y1 + (y2 - y1) * (i - x1) / (x2 - x1); };
+    const val = Array.from({length: n}, (_, i) => ["divergence", "plongeon"].includes(rsi.forme) ? entre(i) : rsi.forme === "seuil" ? Math.min(96, Math.max(4, rsi.seuil + forme[Math.min(forme.length - 1, i)] * (i > 20 ? 1 : .95)))
       : Math.min(97, Math.max(3, milieu + 7 * Math.sin(i * .9) + (i > m.signal ? 10 : 0))));
-    ancres["rsi-bas"] = T(rsi.seuil) + 1 + 9 + 4; ancres["rsi-seuil"] = T(rsi.seuil) - 11;
-    const bande = rsi.forme === "seuil" ? `<rect class="z-signal" x="${g}" y="${f(T(rsi.seuil))}" width="${L}" height="${f(y + H - T(rsi.seuil))}"/>` : `<rect class="z-signal" x="${g}" y="${f(T(rsi.seuil))}" width="${L}" height="${f(T(rsi.bas) - T(rsi.seuil))}"/>`;
+    ancres["rsi-bas"] = T(rsi.seuil) + sens * 14; ancres["rsi-seuil"] = T(rsi.seuil) - sens * 11;
+    const bas = rsi.forme === "filtre" ? rsi.bas : 0, bande = rsi.forme === "divergence" ? `<path class="l-niveau" d="M${f(X(4))} ${f(T(20))}L${f(X(m.signal - 3))} ${f(T(33))}"/>`
+      : `<rect class="z-signal" x="${g}" y="${f(Math.min(T(rsi.seuil), T(bas)))}" width="${L}" height="${f(Math.abs(T(bas) - T(rsi.seuil)))}"/>`;
     return `<g data-p="rsi"><rect class="volet" x="${g}" y="${y}" width="${L}" height="${H}"/>${bande}<path class="l-rsi" d="${val.map((r, i) => `${i ? "L" : "M"}${f(X(i))} ${f(T(r))}`).join("")}"/>`
-      + (grand ? `<text class="t-note" x="${g + L + 9}" y="${y + 14}">RSI</text><text class="t-note" x="${g + L + 9}" y="${f(Math.max(y + 29, Math.min(y + H, T(rsi.seuil) + 4)))}">${rsi.forme === "seuil" ? "seuil " : "plafond "}${nb(rsi.seuil)}</text>` : "") + `</g>`;
+      + (grand ? `<text class="t-note" x="${g + L + 9}" y="${y + 14}">RSI</text><text class="t-note" x="${g + L + 9}" y="${f(Math.max(y + 29, Math.min(y + H, T(rsi.seuil) + 4)))}">${rsi.forme === "divergence" ? "divergence" : `${rsi.forme !== "filtre" ? "seuil" : sens > 0 ? "plafond" : "plancher"} ${dit(rsi.seuil)}`}</text>` : "") + `</g>`;
   }});
   if (p.setup === "perso") {
     const l = CONDITIONS.filter(([k]) => p[k]), h = Math.max(26, l.length * 17 + 8);
@@ -262,18 +334,27 @@ function volets(p, m) {
         + `<text class="t-note" x="${f(x0 - 7)}" y="${y + 15}" text-anchor="end">${p.pDelai > 1 ? `en ${nb(p.pDelai)} bougies au plus` : "sur la même bougie"}</text></g>`;
     }});
   }
-  if (p.filtreVolume) v.push({h: 34, dessin: (y, X, pas, g, L, _, grand) => {
+  if (volume) v.push({h: 34, dessin: (y, X, pas, g, L, _, grand) => {
     const H = 34, seuil = .5, T = r => y + H - r * (H - 4), l = Math.max(2, pas * .55);
     return `<g data-p="volume"><rect class="volet" x="${g}" y="${y}" width="${L}" height="${H}"/>`
       + m.b.map((_, i) => { const r = i === m.signal ? .86 : .16 + .42 * hasard(i + 90); return `<path class="${i === m.signal ? "v-signal" : "v-barre"}" d="M${f(X(i) - l / 2)} ${y + H}V${f(T(r))}h${f(l)}V${y + H}z"/>`; }).join("")
-      + `<path class="l-seuil" d="M${g} ${f(T(seuil))}h${L}"/>` + (grand ? `<text class="t-note" x="${g + L + 9}" y="${y + 14}">Volume</text><text class="t-note" x="${g + L + 9}" y="${y + 28}">au moins ${nb(p.volumeMin)} ×</text>` : "") + `</g>`;
+      + `<path class="l-seuil" d="M${g} ${f(T(seuil))}h${L}"/>` + (grand ? `<text class="t-note" x="${g + L + 9}" y="${y + 14}">Volume</text><text class="t-note" x="${g + L + 9}" y="${y + 28}">au moins ${nb(volume)} ×</text>` : "") + `</g>`;
   }});
   return v;
 }
 
+/* RSI à montrer sous les prix : celui de la stratégie, ou celui du filtre. Ses valeurs sont écrites pour un achat. */
+function rsiDe(p, sens = 1) {
+  if (p.setup === "rsi") return {seuil: sens > 0 ? p.rsiBas : 100 - p.rsiHaut, forme: "seuil"};
+  if (p.filtreRsi && actif(A.champs.filtreRsi, p)) return {seuil: p.frsiMax, bas: p.frsiMin, forme: "filtre"};
+  const b = blocDe(p, "rsi_repasse", "rsi", "rsi_divergence");
+  return !b ? null : b.bloc === "rsi_repasse" ? {seuil: b.seuil, forme: "seuil"} : b.bloc === "rsi" ? rsiBas(b) ? {seuil: b.maxi, forme: "plongeon"} : {seuil: b.maxi, bas: b.mini, forme: "filtre"} : {seuil: 30, bas: 0, forme: "divergence"};
+}
+const volumeDe = p => actif(A.champs.filtreVolume, p) && p.filtreVolume ? p.volumeMin : blocDe(p, "volume")?.x;
+
 /* Hauteur utile selon les volets affichés : le dessin des prix garde toujours la même taille */
 export function hauteurPlan(p, base = 300) {
-  return base + (p.setup === "rsi" || p.filtreRsi && actif(A.champs.filtreRsi, p) ? 62 : 0) + (p.filtreVolume ? 42 : 0)
+  return base + (rsiDe(p) ? 62 : 0) + (volumeDe(p) ? 42 : 0)
     + (p.setup === "perso" ? Math.max(26, CONDITIONS.filter(([k]) => p[k]).length * 17 + 8) + 8 : 0);
 }
 
@@ -287,7 +368,8 @@ const PARTIES = {
   neutre: "neutre", neutreR: "neutre", suiveur: "suiveur", suiveurA: "suiveur", partiel: "partiel", partielP: "partiel", partielR: "partiel", duree: "duree", dureeH: "duree",
   inverse: "lente", risque: "stop", fraisMaker: "objectif", fraisTaker: "stop", glissement: "stop",
 };
-const partie = k => PARTIES[k] || (/^p[A-Z]/.test(k) ? "conditions" : "");
+const PARTIES_REGLE = {contexte: "rapide", zones: "zone", stop: "stop", objectif: "objectif"};
+const partie = k => PARTIES[k] || (k.startsWith("recette.etapes.") ? `etape-${+k.split(".")[2] + 1}` : PARTIES_REGLE[k.split(".")[1]]) || (/^p[A-Z]/.test(k) ? "conditions" : "");
 
 /* Met en avant la partie du dessin qui correspond au réglage touché */
 export function souligner(svg, k) {

@@ -8,7 +8,8 @@ import {$, $$, api, curseur, dire, esc, euros, icone, memoire, nb, pluriel, remp
 import {aMoi, completer, kraken, libelle} from "./donnees.js";
 import {bulle, cacher} from "./graphiques.js";
 import {creerScene, LARGEURS} from "./scene.js";
-import {court, creerCommentaire, dontGagnants, long, marquant, PEU, signaux, suivreLeBot, volets} from "./commentaire.js";
+import {court, creerCommentaire, dontGagnants, legendeEtapes, long, marquant, parcoursEtapes, PEU, signaux, suivreLeBot, volets} from "./commentaire.js";
+import {parEtapes} from "./strategie.js";
 
 const VITESSES = [.1, .2, .5, 1, 2, 5, 10, 20, 50];     // bougies par seconde
 const ELAN = 6;            // « Passer vite les attentes » ralentit ce nombre de bougies avant l'événement suivant
@@ -32,6 +33,7 @@ export function pageRejeu(t, b, rang) {
         <dl><div><dt>Capital</dt><dd data-z="capital"></dd></div><div><dt>Trades</dt><dd data-z="trades"></dd></div></dl>
         <div class="rang serre">${bouton("loin", "Voir plus de bougies", "inconnu", "carre fin")}${bouton("pres", "Voir moins de bougies", "plus", "carre fin")}</div></div>
       <div class="toile graphe-zone" data-z="toile"></div>
+      ${legendeEtapes(t.params)}
       <div class="frise"><svg data-z="frise" aria-hidden="true"></svg><input type="range" data-z="place" step="1" aria-label="Moment du test"></div>
       <div class="commandes"><div class="touches" role="group" aria-label="Lecture">${bouton("precedent", "Décision précédente", "evtavant")}${bouton("recule", "Reculer d'un pas", "pasavant")}<button type="button" class="b p lecture" data-r="lecture" data-z="lecture"></button>${bouton("avance", "Avancer d'un pas", "pasapres")}${bouton("suivant", "Décision suivante", "evtapres")}</div>
         <div class="vitesse"><label for="r-vitesse">Vitesse : <b data-z="vitesse"></b></label>${curseur(0, [0, VITESSES.length - 1, 1], 'id="r-vitesse" data-z="allure"')}<small class="doux" data-z="equivaut"></small></div></div>
@@ -51,7 +53,7 @@ export async function monterRejeu(page, t) {
   const z = Object.fromEntries($$("[data-z]", page).map(e => [e.dataset.z, e]));
   const c = Object.fromEntries(ix.colonnes.map((k, i) => [k, i])), p = completer(t.params), ev = ix.evenements, {etats, trades} = suivreLeBot(ev);
   const prix = x => nb(x, ix.chiffres, true), o = {...DEPART, ...memoire.lire("rejeu", {})}, com = creerCommentaire({p, c, prix});
-  const scene = creerScene(z.toile, {c, minutes: ix.minutes, volets: volets(c, p), prix});
+  const scene = creerScene(z.toile, {c, minutes: ix.minutes, volets: volets(c, p), prix, ...(parEtapes(p) ? {autour: 450, marge: .17} : {})});
 
   /* ---------------- Bougies, chargées par paquets ---------------- */
 
@@ -90,7 +92,7 @@ export async function monterRejeu(page, t) {
   }
 
   function avancer(secondes) {
-    const k = arrives(T), suite = ev[k]?.t ?? ix.total, repos = !etats[k].plan, limite = suite - ELAN;
+    const k = arrives(T), suite = ev.find((e, i) => i >= k && marquant(e))?.t ?? ix.total, repos = !etats[k].plan, limite = suite - ELAN;
     let v = VITESSES[o.vitesse];
     if (o.vite && repos && limite > T) v = Math.max(v * 4, 40, (suite - (ev[k - 1]?.t ?? ix.debut)) / 2.5);
     reserve += secondes * v;
@@ -124,10 +126,10 @@ export async function monterRejeu(page, t) {
     change = false;
     const i = rang(T), k = arrives(T), s = etats[k], premier = Math.max(0, i - visibles + 1), bougies = [];
     for (let r = premier; r <= i; r++) bougies.push(r === i && !estEntier(T) ? enFormation(r, T) : bougie(r));
-    const cours = bougies[bougies.length - 1][c.cloture], visible = e => e.t > premier && e.t <= T + PEU;
+    const cours = bougies[bougies.length - 1][c.cloture], visible = e => e.t > premier && e.t <= T + PEU, vus = ev.slice(arrives(premier), k).filter(visible);
     scene.dessiner({premier, bougies, refaire, debut: ix.debut, plan: s.plan,
       trades: trades.filter(x => x.sortie.t > premier && x.sortie.t <= T + PEU),
-      signaux: signaux(ev.slice(arrives(premier), k).filter(visible))});
+      signaux: signaux(vus), etapes: parcoursEtapes(vus, p)});
     refaire = false;
 
     const date = dateDe(T), dernier = bougie(Math.floor(T + PEU) - 1) || bougies[0];
@@ -136,7 +138,7 @@ export async function monterRejeu(page, t) {
     z.trades.textContent = s.trades ? `${s.trades}, ${dontGagnants(s)}` : "aucun";
     z.place.value = T; z.place.setAttribute("aria-valuetext", z.date.textContent);
     $(".frise-ici", z.frise)?.setAttribute("transform", `translate(${((T - ix.debut) / (ix.total - ix.debut || 1) * z.frise.clientWidth).toFixed(1)} 0)`);
-    poser(z.maintenant, T < ix.total ? com.etat({plan: s.plan, situation: dernier[c.situation], cours})
+    poser(z.maintenant, T < ix.total ? com.etat({plan: s.plan, pistes: s.pistes, situation: dernier[c.situation], cours})
       : `<h3>Fin du test</h3><p>${s.trades ? `${pluriel(s.trades, "trade")}, ${dontGagnants(s)}. Total : <b class="${s.gain < 0 ? "moins" : "plus"}">${euros(s.gain)}</b>.` : "Le bot n'a pris aucun trade."}</p>`);
     poser(z.controle, s.plan ? com.surveille(s.plan, (date - s.plan.le) / 3600) : com.controle(dernier, "Le test s'arrête ici."));
     poser(z.gestes, com.gestes(ev, etats, k, T, true) || `<li class="doux petit">Rien encore. Le premier signal arrive le ${ev.length ? court(ev[0].d) : "jamais, sur ce test"}.</li>`);
@@ -200,7 +202,7 @@ export async function monterRejeu(page, t) {
   z.toile.addEventListener("pointermove", m => {
     const x = scene.sous(m);
     if (!x) return cacher(z.toile);
-    bulle(z.toile, x.x, Math.max(120, x.y), com.infos(x.bougie, ev.filter(e => rang(e.t) === x.rang && e.t <= T + PEU && marquant(e))));
+    bulle(z.toile, x.x, Math.max(120, x.y), com.infos(x.bougie, ev, etats, e => rang(e.t) === x.rang && e.t <= T + PEU));
   });
   z.toile.addEventListener("pointerleave", () => cacher(z.toile));
 

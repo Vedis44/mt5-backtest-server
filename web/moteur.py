@@ -3,7 +3,8 @@
 File d'attente des backtests : lance MetaTrader 5, un test à la fois.
 
 Pour chaque test :
-  1. écrit les réglages du robot (.set) et la configuration du testeur (.ini) ;
+  1. écrit les réglages du robot (.set), sa stratégie par étapes s'il en a une,
+     et la configuration du testeur (.ini) ;
   2. lance terminal64.exe /portable /config:... et attend sa fermeture ;
   3. lit le fichier de résultats écrit par le robot (fonction OnTester) ;
   4. prépare le journal du robot pour la page qui le rejoue (rejeu.py).
@@ -23,6 +24,7 @@ import analyse
 import base
 import reglages
 import rejeu
+import strategie
 
 MT5 = Path(os.getenv("MT5_PATH", r"C:\MT5"))
 DEPOT = Path(__file__).resolve().parent.parent
@@ -32,11 +34,14 @@ CODE_ROBOT = DEPOT / "experts" / "bot-modulaire"
 # Dossier commun de MetaTrader, utilisé par le robot pour écrire ses résultats
 COMMUN = Path(os.getenv("APPDATA", "")) / "MetaQuotes" / "Terminal" / "Common" / "Files" / "mt5web"
 DELAI_MAX = 60 * 60  # secondes
+NEWS = COMMUN / "news.csv"     # calendrier économique, copié par le script CairnNews
+NEWS_AGE = 7 * 86400           # au-delà, il est copié de nouveau avant un test qui s'en sert
 
 reveil = threading.Event()     # réveille la file quand un test est ajouté
 etat = {"message": ""}         # ce que la page affiche sur le serveur
 _en_cours = {"id": None, "processus": None, "annule": False}
 _verrou = threading.Lock()
+_news = {"essai": 0.0}         # dernière copie du calendrier essayée
 _ouverts = {}                  # MetaTrader déjà trouvés parmi les programmes : {chemin: processus}
 
 
@@ -90,6 +95,10 @@ def ecrire_fichiers(test, dossier):
     # MetaTrader enregistre ses propres fichiers .set en UTF-16
     (dossier_set / nom_set).write_text("".join(f"{k}={v}\n" for k, v in valeurs.items()), encoding="utf-16")
 
+    if test["params"].get("setup") == "etapes":            # le robot la lit à son démarrage
+        COMMUN.mkdir(parents=True, exist_ok=True)
+        fichier_strategie(ident).write_text("\n".join(strategie.lignes(test["params"]["recette"])) + "\n", encoding="ascii")
+
     (MT5 / "reports").mkdir(exist_ok=True)
     ini = dossier / "test.ini"
     ini.write_text("\n".join([
@@ -101,6 +110,41 @@ def ecrire_fichiers(test, dossier):
         "Visual=0", "UseLocal=1", "UseRemote=0", "UseCloud=0",
         f"Report=\\reports\\web_{ident}", "ReplaceReport=1", "ShutdownTerminal=1", ""]), encoding="ascii")
     return ini, dossier_set / nom_set
+
+
+def fichier_strategie(ident):
+    return COMMUN / f"{ident}-strategie.csv"
+
+
+def lancer(ini, delai):
+    """Lance MetaTrader et attend sa fermeture. Le bouton « Annuler » de la page l'arrête."""
+    with _verrou:
+        if _en_cours["annule"]:
+            raise TestAnnule()
+        _en_cours["processus"] = processus = lancer_mt5(ini)
+    try:
+        processus.wait(timeout=delai)
+    except subprocess.TimeoutExpired:
+        processus.kill()
+        return False
+    if _en_cours["annule"]:
+        raise TestAnnule()
+    return True
+
+
+def copier_news(symbole, dossier):
+    """
+    Le calendrier économique n'existe pas dans le testeur : un script le copie dans un fichier.
+    En cas d'échec, le test se fait quand même : le robot évite alors les plages tous les jours. Nouvel essai dix minutes plus tard au plus tôt.
+    """
+    if NEWS.exists() and time.time() - NEWS.stat().st_mtime < NEWS_AGE or time.time() - _news["essai"] < 600:
+        return
+    _news["essai"] = time.time()
+    etat["message"] = "Copie du calendrier des news, une fois par semaine."
+    ini = dossier / "news.ini"
+    ini.write_text("\n".join(["[StartUp]", r"Script=Projet\CairnNews", f"Symbol={symbole}", "Period=H1", "ShutdownTerminal=1", ""]), encoding="ascii")
+    lancer(ini, 180)
+    etat["message"] = ""
 
 
 def trouver_resultat(ident):
@@ -158,19 +202,12 @@ def executer(test):
 
     dossier = RAPPORTS / ident
     dossier.mkdir(parents=True, exist_ok=True)
+    if test["params"].get("news"):
+        copier_news(test["config"]["symbole"], dossier)
     ini, fichier_set = ecrire_fichiers(test, dossier)
     try:
-        with _verrou:
-            if _en_cours["annule"]:
-                raise TestAnnule()
-            _en_cours["processus"] = processus = lancer_mt5(ini)
-        try:
-            processus.wait(timeout=DELAI_MAX)
-        except subprocess.TimeoutExpired:
-            processus.kill()
+        if not lancer(ini, DELAI_MAX):
             raise TestEchoue(f"Le test a dépassé {DELAI_MAX // 60} minutes et a été arrêté.")
-        if _en_cours["annule"]:
-            raise TestAnnule()
 
         # Le fichier peut apparaître un instant après la fermeture de MetaTrader
         for _ in range(10):
@@ -191,6 +228,7 @@ def executer(test):
         return analyse.lire(fichier.read_text(encoding="ascii", errors="replace"), ident)
     finally:
         effacer(fichier_set)
+        effacer(fichier_strategie(ident))
         effacer(trouver_resultat(f"{ident}-rejeu"))
 
 

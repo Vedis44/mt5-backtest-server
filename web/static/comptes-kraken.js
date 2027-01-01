@@ -1,7 +1,7 @@
 /* Ce que les bots en service ont de propre à Kraken : la simulation, toujours prête, et le compte réel, que son propriétaire
    ouvre dans « Réglages ». comptes-mt5.js donne les mêmes fonctions pour MetaTrader, où chacune est expliquée. */
 
-import {$, anciennete, esc, heuresEntre, icone, nb, pluriel, signe, solde, typo} from "./outils.js";
+import {$, anciennete, confirmer, couleur, dire, esc, heuresEntre, icone, lireService, montant, nb, pluriel, signe, solde, typo} from "./outils.js";
 import {A, memesReglages, reperes} from "./donnees.js";
 import {ASSEZ, recul} from "./parcours.js";
 
@@ -9,7 +9,6 @@ export const NOMS = {simulation: "Simulation", reel: "Réel"};
 /* Une fenêtre par niveau : on ne choisit pas le compte, on passe d'une étape à la suivante */
 export const TITRES = {simulation: "Mettre en simulation", reel: "Passer en réel"};
 export const RETOUR = ["#/", "Accueil"];
-export const GESTES = true;               // vendre ou protéger un trade sans arrêter le bot : direct.js
 export const ou = s => s.compte === "reel" ? "sur le compte réel" : "en simulation";
 export const chez = nom => nom === "reel" ? "sur le compte réel" : "en simulation";
 export const PHRASES = {
@@ -85,4 +84,26 @@ export function suivreChamp(f, el, b, t, c) {
       <div class="f"><label for="ms-mdp">Votre mot de passe Cairn</label><input id="ms-mdp" name="motdepasse" type="password" autocomplete="current-password" required><small class="doux">Demandé chaque fois que de l'argent réel est en jeu.</small></div>`};
 }
 
-export const ACTIONS = {}, FORMULAIRES = {};
+/* ---------------- Vendre ou protéger le trade ouvert, sans arrêter le bot ---------------- */
+
+const MARGE = 1.002;            // BotEnDirect.py demande 0,1 % d'écart : un peu plus ici, le prix bouge entre-temps
+export function gestes(s, t, prix) {
+  if (s.geste === "vendre") return `<p class="petit doux">Vente demandée : elle part dans quelques secondes.</p>`;
+  const protege = t.stop >= t.sans_perte, niveau = prix(t.sans_perte), seuil = t.sans_perte * MARGE, possible = t.prix > seuil, inutile = seuil >= t.objectif;
+  return `<div class="gestes-trade"><button class="b" data-a="vendre" data-id="${s.id}">${icone("vendre")}Vendre maintenant</button>${protege || inutile ? "" : `<button class="b" data-a="proteger" data-id="${s.id}" ${possible && s.geste !== "proteger" ? "" : "disabled"}>${icone("bouclier")}Protéger ce trade</button>`}</div>
+    <p class="petit doux">${protege ? "Ce trade est protégé : son stop rembourse déjà l'achat et les frais." : inutile ? "Son objectif est trop proche pour le protéger : il serait vendu avant." : s.geste === "proteger" ? "Protection demandée : le stop remonte dans quelques secondes." : possible ? `« Protéger » remonte le stop à ${niveau}, le prix qui rembourse l'achat et les frais.` : `« Protéger » sera possible quand le prix dépassera ${prix(seuil)}.`}</p>`;
+}
+
+export const ACTIONS = {
+  async vendre(id) {
+    const s = await lireService(id), t = s?.etat?.trade;
+    if (!t) return dire("Ce bot n'a plus de trade ouvert.");
+    confirmer("geste", id, "Vendre maintenant ?", `<p>« ${esc(s.nom)} » vend ${nb(t.lots, 6)} ${esc(s.symbole.split("/")[0])} au prix du moment. Résultat du trade : <b class="${couleur(t.gain)}">${esc(montant(t.gain, s.devise, 2, true))}</b> environ, frais compris.</p><p>Il reste en service et cherchera le signal suivant.</p>`, `<button class="b danger">Vendre maintenant</button>`, `data-geste="vendre"`, "Laisser le trade");
+  },
+  async proteger(id) {
+    const s = await lireService(id), t = s?.etat?.trade, prix = x => nb(x, 5);
+    if (!t) return dire("Ce bot n'a plus de trade ouvert.");
+    confirmer("geste", id, "Protéger ce trade ?", `<p>Son stop remonte de ${prix(t.stop)} à ${prix(t.sans_perte)}. Si le prix redescend jusque-là, le bot vend, et le trade finit à peu près à zéro, frais compris.</p><p class="doux">Le stop ne redescendra plus. Une petite baisse peut donc faire vendre plus tôt que prévu.</p>`, `<button class="b p">Protéger</button>`, `data-geste="proteger"`);
+  },
+};
+export const FORMULAIRES = {};

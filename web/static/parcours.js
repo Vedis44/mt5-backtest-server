@@ -2,11 +2,11 @@
    Sert à l'accueil, à la liste des bots, à l'éditeur et à la page d'un bot en service. */
 
 import {anciennete, couleur, esc, heuresEntre, icone, pluriel, signe, txt} from "./outils.js";
-import {A, aMoi, bot, enCours, memesReglages, testActuel, testsDe} from "./donnees.js";
+import {A, aMoi, bot, enCours, memesReglages, testActuel, testsDe, TRADES_DIRECT} from "./donnees.js";
 
 /* Assez de recul pour juger une simulation : 30 trades finis, ou trois mois pour un bot qui en prend peu.
    s : {trades, cree, fini}. part : de 0 à 1 ; texte : la mesure la plus avancée des deux. */
-export const ASSEZ = 30, JOURS_ASSEZ = 90;
+export const ASSEZ = TRADES_DIRECT, JOURS_ASSEZ = 90;
 export function recul(s) {
   const jours = Math.floor(heuresEntre(s.cree, s.fini) / 24), n = s.trades / ASSEZ, j = jours / JOURS_ASSEZ;
   return {assez: n >= 1 || j >= 1, part: Math.min(1, Math.max(n, j)), texte: n >= j ? `${pluriel(s.trades, "trade fini", "trades finis")} sur ${ASSEZ}` : `${pluriel(jours, "jour")} sur ${JOURS_ASSEZ}`};

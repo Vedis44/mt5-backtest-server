@@ -1,8 +1,9 @@
 /* Cairn s'explique : résumé d'un bot en français, points à vérifier, commentaire d'un résultat.
    Ces textes décrivent et préviennent. Ils ne disent jamais d'engager de l'argent. */
 
-import {euros, jour, lireDate, nb, pluriel, signe} from "./outils.js";
-import {A, aBlanc, achats, apresPertes, equilibre, facteurDe, heuresBougie, kraken, libelle, memesReglages, ordreAttend, origine, pertesPour, reperes, utilise, ventes, verification, versDirect} from "./donnees.js";
+import {argent, arrondiHaut, euros, jour, lireDate, nb, pluriel, signe, txt} from "./outils.js";
+import {A, aBlanc, achats, actif, apresPertes, avantDirect, criteres, ecartsPrevus, equilibre, facteurDe, heuresBougie, kraken, libelle, lienTest, memesReglages, modeleDe, ordreAttend, origine, pertesPour, plagesNews, reperes, TRADES_DIRECT, utilise, ventes, verification, versDirect} from "./donnees.js";
+import {entreeParEtapes, parEtapes, phraseCourte, problemes, regles} from "./strategie.js";
 
 const liste = l => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " et " + l[l.length - 1];
 const maj = s => s[0].toUpperCase() + s.slice(1);
@@ -17,24 +18,38 @@ export function enClair(p, capital) {
   if (p.partiel) sorties.push(`À ${nb(p.partielR)} fois le risque, il encaisse ${nb(p.partielP)} % de la position.`);
   if (p.suiveur) sorties.push(`Le stop suit ensuite le prix, à ${nb(p.suiveurA)} bougies moyennes de distance.`);
   if (p.duree) sorties.push(`Un trade encore ouvert après ${heures(p.dureeH)} est fermé.`);
-  if (p.inverse) sorties.push("Il sort aussi si la tendance s'inverse.");
+  if (p.inverse) sorties.push(parEtapes(p) ? "Il sort aussi si le contexte devient vrai dans l'autre sens." : "Il sort aussi si la tendance s'inverse.");
 
   const limites = [];
   if (p.pjour) limites.push(`n'entre plus de la journée après ${nb(p.pjourV)} % de perte`);
+  if (p.psemaine) limites.push(`n'entre plus de la semaine après ${nb(p.psemaineV)} % de perte`);
   if (p.pserie) limites.push(`fait une pause de ${heures(p.pserieH)} après ${pluriel(p.pserieN, "perte")} de suite`);
   if (p.pbaisse) limites.push(`s'arrête pour de bon si le capital recule de ${nb(p.pbaisseV)} %`);
 
-  const derriere = {fvg: "de l'autre côté du vide", zones: "de l'autre côté de la zone"}[p.setup] || `derrière le point le plus ${p.sens === "ventes" ? "haut" : "bas"} des ${nb(p.barresBas)} dernières bougies`;
-  const r = capital * p.risque / 100;
+  const blocs = parEtapes(p) && p.recette, sens = achats(p) ? 1 : -1;
+  const derriere = blocs ? phraseCourte(blocs.stop, sens, p) : {fvg: "de l'autre côté du vide", zones: "de l'autre côté de la zone"}[p.setup] || `derrière le point le plus ${p.sens === "ventes" ? "haut" : "bas"} des ${nb(p.barresBas)} dernières bougies`;
+  const cible = blocs ? `L'objectif se place ${phraseCourte(blocs.objectif, sens, p)}.` : `L'objectif est ${nb(p.ratio)} fois plus loin que le stop.`;
+  const r = capital * p.risque / 100, plages = p.news ? plagesNews(p).filter(Boolean) : [];
+  const news = plages.length ? ` Les jours d'annonces ${p.newsImportance === "forte" ? "importantes" : "importantes ou moyennes"} (${libelle("newsPays", p.newsPays)}), il n'entre pas ${plages.join(", ni ")}, heure de Paris. Un trade déjà ouvert continue.` : "";
   return [
     ["Marché", `Il ${achats(p) && ventes(p) ? "achète et vend" : achats(p) ? (kraken() ? "achète puis revend" : "achète seulement") : "vend seulement"} ${p.symbole}, en bougies de ${libelle("periode", p.periode)}.`],
     ["Entrée", entreeEnClair(p) + filtresEnClair(p)],
-    ["Sortie", `Le stop se place ${derriere}, entre ${nb(p.stopMin)} et ${nb(p.stopMax)} ${unite}. S'il devait être plus loin, le bot renonce. L'objectif est ${nb(p.ratio)} fois plus loin que le stop. ${sorties.join(" ")}`.trim()],
+    ["Sortie", `Le stop se place ${derriere}, entre ${nb(p.stopMin)} et ${nb(p.stopMax)} ${unite}. S'il devait être plus loin, le bot renonce. ${cible} ${sorties.join(" ")}`.trim()],
     ["Argent", `Chaque trade risque ${nb(p.risque)} % du solde, soit ${nb(r)} € sur ${nb(capital)} €${kraken() ? ", frais compris" : ""}. ${maj(pluriel(p.maxJour, "entrée"))} par jour au plus, une seule position à la fois.${p.plafond ? " La position ne dépasse jamais le capital." : ""}${p.attente ? ` Après une vente, il attend ${heures(p.attente)}.` : ""}`],
     ["Limites", limites.length ? `Le bot ${liste(limites)}.` : "Aucune limite de perte n'est activée."],
-    ["Horaires", (p.horaire ? `Il entre seulement de ${p.hDebut} h à ${p.hFin} h, ${kraken() ? "heure de Paris" : "heure du serveur"}.` : "Il peut entrer à toute heure.") + (p.vendredi ? ` Le vendredi à ${p.vendrediH} h, il ferme tout.` : "")],
+    ["Horaires", (p.horaire ? `Il entre seulement de ${p.hDebut} h à ${p.hFin} h, ${kraken() ? "heure de Paris" : "heure du serveur"}.` : "Il peut entrer à toute heure.") + (p.vendredi ? ` Le vendredi à ${p.vendrediH} h, il ferme tout.` : "") + news],
   ];
 }
+
+/* Une stratégie gardée à part : seulement ce qui ne dépend pas du bot qui la suivra */
+export const strategieEnClair = p => [["Bougies", `Elle se lit en bougies de ${libelle("periode", p.periode)}. ${achats(p) && ventes(p) ? "Le bot achète et vend." : achats(p) ? "Le bot achète seulement." : "Le bot vend seulement."}`],
+  ...enClair(p, 1).filter(([t]) => ["Entrée", "Sortie"].includes(t))];
+
+/* Les règles d'une stratégie par étapes, une ligne de tableau par partie. sens : 1 pour un achat, -1 pour une vente ; sans : parties laissées de côté */
+export const lignesRegles = (p, sens, sans = []) => regles(p, sens).filter(r => !sans.includes(r.cle)).map(({titre, sous, lignes, numeros}) => {
+  const puce = numeros ? ["ol", "puces-n"] : ["ul", "puces"], corps = lignes.length > 1 || numeros ? `<${puce[0]} class="${puce[1]}">${lignes.map(l => `<li>${txt(l)}.</li>`).join("")}</${puce[0]}>` : lignes.length ? `${txt(lignes[0])}.` : "Il manque le déclencheur : il s'ajoute à l'étape « Entrée ».";
+  return `<div><dt>${titre}${sous ? `<small>${sous}</small>` : ""}</dt><dd>${corps}</dd></div>`;
+}).join("");
 
 const NOMS_CONDITIONS = p => [
   p.pCroise && "la moyenne rapide passe au-dessus de la lente", p.pTouche && "le prix rebondit sur la moyenne rapide", p.pRsi && `le RSI repasse au-dessus de ${nb(p.pRsiSeuil)}`,
@@ -42,6 +57,7 @@ const NOMS_CONDITIONS = p => [
   p.pCassure && `le prix dépasse son plus haut des ${nb(p.pCassureN)} dernières bougies`, p.pBougie && (p.pFigure === "englobante" ? "une bougie englobante apparaît" : "une bougie à longue mèche basse apparaît")].filter(Boolean);
 
 function entreeEnClair(p) {
+  if (parEtapes(p)) return entreeParEtapes(p, achats(p) ? 1 : -1) + (p.pRetrait > 0 ? ` Il attend alors un meilleur prix, à ${nb(p.pRetrait)} bougie moyenne. Si le prix n'y vient pas en ${pluriel(p.expiration, "heure")}, l'ordre est annulé.` : "") + (achats(p) && ventes(p) ? " Pour vendre, il suit la règle inverse." : "");
   const attente = ` Si le prix ne le touche pas en ${pluriel(p.expiration, "heure")}, l'ordre est annulé.`;
   const texte = {
     repli: () => `Il attend que la moyenne des ${nb(p.emaRapide)} dernières bougies passe au-dessus de celle des ${nb(p.emaLente)} dernières et continue de monter. Quand le prix est au-dessus des deux, il place un ordre d'achat sur la moyenne rapide.${attente}`,
@@ -57,22 +73,25 @@ function entreeEnClair(p) {
 function filtresEnClair(p) {
   const f = [];
   if (utilise("filtreTendance", p)) f.push(`que la tendance soit dans son sens, d'après les moyennes ${nb(p.emaRapide)} et ${nb(p.emaLente)}`);
-  if (p.tendanceSup !== "non") f.push(`que la tendance de fond soit la même en bougies de ${libelle("tendanceSup", p.tendanceSup)}`);
+  if ((utilise("tendanceSup", p) || "non") !== "non") f.push(`que la tendance de fond soit la même en bougies de ${libelle("tendanceSup", p.tendanceSup)}`);
   if (utilise("filtreRsi", p)) f.push(p.frsiMin > 0 ? `que le RSI soit entre ${nb(p.frsiMin)} et ${nb(p.frsiMax)}` : `que le RSI soit sous ${nb(p.frsiMax)}`);
-  if (p.filtreVolume) f.push(`que le volume atteigne ${nb(p.volumeMin)} fois l'habitude`);
+  if (utilise("filtreVolume", p)) f.push(`que le volume atteigne ${nb(p.volumeMin)} fois l'habitude`);
   return f.length ? ` Il demande aussi ${liste(f)}.` : "";
 }
 
 /* ---------------- Points à vérifier avant un test ----------------
-   niveau : "bloquant" (le test serait refusé), "attention" ou "info". etape et champ mènent au réglage concerné. */
+   niveau : "bloquant" (le test serait refusé), "attention" ou "info". etape et champ mènent au réglage concerné.
+   Un point peut aussi porter une liste, lignes, et un bouton, action : [nom de l'action, libellé]. */
 
 export function pointsAVerifier(p) {
   const l = [], bougie = heuresBougie(p.periode), q = equilibre(p);
-  const dire = (niveau, etape, champ, titre, texte) => l.push({niveau, etape, champ, titre, texte});
+  const dire = (niveau, etape, champ, titre, texte) => l.push({niveau, etape, champ, titre, texte}), sert = k => actif(A.champs[k], p);
 
-  if (p.emaLente <= p.emaRapide) dire("bloquant", "entree", "emaLente", "Moyennes inversées", "La moyenne lente doit être plus longue que la rapide.");
-  if (p.tendanceSup !== "non" && heuresBougie(p.tendanceSup) <= bougie) dire("bloquant", "entree", "tendanceSup", "Tendance de fond trop courte", "Elle doit se lire sur une bougie plus longue que celle du bot.");
-  if (p.frsiMax <= p.frsiMin) dire("bloquant", "entree", "frsiMax", "Filtre RSI impossible", "Le plafond du RSI doit dépasser son minimum.");
+  if (parEtapes(p)) for (const x of problemes(p)) dire("bloquant", /^(stop|objectif)/.test(x.chemin) ? "sortie" : "entree", "recette." + x.chemin, x.titre, x.texte);
+  if (parEtapes(p) && p.inverse && !p.recette.contexte.length) dire("attention", "sortie", "inverse", "Sortie sur tendance inverse sans effet", "Elle attend que le contexte change de sens, et votre stratégie n'a pas de contexte.");
+  if (sert("emaLente") && p.emaLente <= p.emaRapide) dire("bloquant", "entree", "emaLente", "Moyennes inversées", "La moyenne lente doit être plus longue que la rapide.");
+  if (sert("tendanceSup") && p.tendanceSup !== "non" && heuresBougie(p.tendanceSup) <= bougie) dire("bloquant", "entree", "tendanceSup", "Tendance de fond trop courte", "Elle doit se lire sur une bougie plus longue que celle du bot.");
+  if (sert("frsiMax") && p.frsiMax <= p.frsiMin) dire("bloquant", "entree", "frsiMax", "Filtre RSI impossible", "Le plafond du RSI doit dépasser son minimum.");
   if (p.setup === "perso") {
     const n = NOMS_CONDITIONS(p).length;
     if (!n) dire("bloquant", "entree", "pCroise", "Aucune condition cochée", "Choisissez au moins un signal pour votre stratégie.");
@@ -95,24 +114,50 @@ export function pointsAVerifier(p) {
   if (p.risque > 2) dire("attention", "argent", "risque", `${nb(p.risque)} % de risque par trade`, `Dix pertes de suite, ce qui arrive, coûteraient ${nb(dix, 0)} % du capital.`);
   if (p.pbaisse && pertesPour(p.risque, p.pbaisseV) <= 6) dire("attention", "protections", "pbaisseV", "Arrêt définitif très proche", `${maj(pluriel(pertesPour(p.risque, p.pbaisseV), "perte"))} de suite suffisent à couper le bot jusqu'à la fin du test. Baissez le risque ou relevez la limite.`);
   if (p.pjour && p.pjourV < p.risque) dire("attention", "protections", "pjourV", "Une seule perte bloque la journée", `La limite de la journée, ${nb(p.pjourV)} %, est plus petite que la perte d'un trade.`);
+  if (p.psemaine && p.psemaineV < (p.pjour ? p.pjourV : p.risque)) dire("attention", "protections", "psemaineV", "Limite de la semaine très basse", p.pjour ? `Elle est plus petite que celle de la journée, ${nb(p.pjourV)} %.` : `Elle est plus petite que la perte d'un trade, ${nb(p.risque)} %.`);
   if (!p.pbaisse && !p.pjour) dire("attention", "protections", "pbaisse", "Aucune limite de perte", "Le bot continuera quoi qu'il arrive. Activez au moins la baisse maximale.");
+  if (depotConseille(p)) dire("info", "argent", "risque", "Un gros dépôt pour l'or", conseilDepot(p));
   if (p.plafond && !kraken()) dire("info", "argent", "plafond", "Sans levier, il faut du capital", "Sur le forex, la plus petite position vaut environ 1 000 €. Prévoyez un dépôt bien supérieur pour ce test.");
+
+  const m = modeleDe(p), autres = m ? ecartsPrevus(m, p) : [];
+  if (autres.length) l.push({niveau: "info", etape: "argent", champ: "risque", titre: "D'autres réglages étaient prévus", texte: `« ${m.n} » est prévue avec ${autres.length > 1 ? "ces réglages" : "ce réglage"} :`,
+    lignes: autres.map(([, nom, prevu, ici]) => `${nom} : ${prevu}, au lieu de ${ici} ici`), action: ["commeprevu", autres.length > 1 ? "Les reprendre" : "Le reprendre"]});
+  if (p.vendredi && bougie >= 24) dire("attention", "horaires", "vendredi", "Trades fermés chaque vendredi", "En bougies de 1 jour, un trade dure souvent plusieurs semaines. Fermé chaque vendredi, il ira rarement jusqu'à son objectif.");
 
   if (p.horaire && p.hDebut >= p.hFin) dire("bloquant", "horaires", "hFin", "Horaires impossibles", "L'heure de début doit précéder l'heure de fin.");
   else if (p.horaire && p.hFin - p.hDebut < 3) dire("attention", "horaires", "hFin", "Plage horaire très courte", "Peu de signaux tombent dans une plage aussi étroite.");
+  if (p.news) {
+    const plages = [[p.newsDebut1, p.newsFin1, "newsFin1"], [p.newsDebut2, p.newsFin2, "newsFin2"]], fausse = plages.find(([de, a]) => a < de);
+    if (fausse) dire("bloquant", "horaires", fausse[2], "Plage de news impossible", "Elle doit finir après son début. Pour une plage qui passe minuit, utilisez les deux plages.");
+    else if (plages.every(([de, a]) => de === a)) dire("attention", "horaires", "newsDebut1", "Aucune plage de news", "Les deux plages sont vides : le bot entrera aussi pendant les annonces.");
+  }
   if (p.symbole && /^XAU/i.test(p.symbole) && p.spread && p.spreadV < 20) dire("info", "protections", "spreadV", "Écart maximal serré pour l'or", "L'or a des écarts plus grands que les devises : le bot pourrait ne jamais entrer.");
   const rang = {bloquant: 0, attention: 1, info: 2};
   return l.sort((a, b) => rang[a.niveau] - rang[b.niveau]);
 }
+
+/* ---------------- Le dépôt qu'il faut sur l'or ----------------
+   La plus petite position, 0,01 lot, vaut une once chez la plupart des courtiers : elle perd autant de dollars que le stop
+   est loin. Quand le stop se lit en bougies de 1 jour, un petit dépôt ne permet presque aucun trade. */
+
+const STOP_OR = 300;       // distance courante du stop en bougies de 1 jour, en dollars, mesurée aux prix de 2025 et 2026
+const stopEnJours = p => heuresBougie(parEtapes(p) && p.recette.stop.duree || p.periode) >= 24;
+export const depotConseille = p => !kraken() && /^XAU/i.test(p.symbole) && stopEnJours(p) ? arrondiHaut(STOP_OR / p.risque * 100) : 0;
+export const conseilDepot = p => `Sur l'or, aux prix de 2026, la plus petite position risque souvent ${nb(STOP_OR)} $ quand la stratégie se lit en bougies de 1 jour. Pour que cela ne fasse que ${nb(p.risque)} % du dépôt, prévoyez environ ${argent(depotConseille(p), 0)}. Avec moins, le bot laissera de côté une grande partie de ses signaux.`;
 
 /* ---------------- Commentaire d'un résultat ---------------- */
 
 const periode = c => { const m = Math.round((lireDate(c.au) - lireDate(c.du)) / 2629800000), a = Math.floor(m / 12), r = m % 12; return m < 2 ? "quelques semaines" : [a && pluriel(a, "an"), r && `${r} mois`].filter(Boolean).join(" et "); };
 
 export function commentaire(t) {
-  const r = t.resume, c = A.def.criteres, s = t.stats, assez = r.trades >= c.trades, f = facteurDe(r), v = verification(t);
+  const r = t.resume, c = criteres(), s = t.stats, assez = r.trades >= c.trades, f = facteurDe(r), v = verification(t);
   let ton = r.net > 0 ? "bien" : "mal", titre;
-  if (t.role === "verification") titre = r.net > 0 ? "Il gagne aussi sur la période gardée de côté." : "Il perd sur la période gardée de côté.";
+  if (t.service) {
+    const verbe = r.net > 0 ? "gagne" : r.net < 0 ? "perd" : "ne gagne ni ne perd", tot = r.trades < TRADES_DIRECT;
+    if (tot || !assez && r.net > 0) ton = "moyen";
+    titre = tot ? `Il ${verbe} pour l'instant, mais il est trop tôt pour le juger.` : `En direct, il ${verbe}${assez || r.net <= 0 ? "." : " : à confirmer sur plus de trades."}`;
+  }
+  else if (t.role === "verification") titre = r.net > 0 ? "Il gagne aussi sur la période gardée de côté." : "Il perd sur la période gardée de côté.";
   else if (r.net <= 0) titre = assez ? "Ce bot perd de l'argent sur cette période." : "Résultat négatif, mais sur peu de trades.";
   else if (v?.resume && v.resume.net <= 0) { ton = "moyen"; titre = "Bon sur la première période, pas sur la seconde."; }
   else if (!assez) { ton = "moyen"; titre = "Résultat encourageant, mais trop peu de trades pour conclure."; }
@@ -121,17 +166,27 @@ export function commentaire(t) {
   else if (!v?.resume) titre = "Bon résultat, encore à vérifier.";
   else titre = "Résultat solide sur cette période.";
   const rapport = s.perte_moyenne ? Math.abs(s.gain_moyen / s.perte_moyenne) : 0;
-  const phrases = [`En ${periode(t.config)}, ${pluriel(r.trades, "trade")} ${r.trades > 1 ? "ont" : "a"} fait passer le capital de ${nb(r.depot, 0)} à ${nb(r.depot + r.net, 0)} €.`,
+  const phrases = [`${t.service ? `Depuis le ${jour(t.config.du)}` : `En ${periode(t.config)}`}, ${pluriel(r.trades, "trade")} ${r.trades > 1 ? "ont" : "a"} fait passer le ${t.service ? "solde" : "capital"} de ${nb(r.depot, 0)} à ${argent(r.depot + r.net, 0)}${t.service ? ", sans compter les autres bots du compte" : ""}.`,
     `${nb(r.reussite, 0)} % des trades sont gagnants${rapport ? `, et un gain vaut en moyenne ${nb(rapport, 1)} fois une perte` : ""}.`,
-    `Au pire, le capital a reculé de ${nb(r.baisse, 1)} %.`];
+    `Au pire, le ${t.service ? "solde" : "capital"} a reculé de ${nb(r.baisse, 1)} %.`];
   if (r.marche !== undefined) phrases.push(`Sur la même période, acheter ${t.config.symbole} et ne rien faire aurait donné ${signe(r.marche, 0)} %.`);
   return {ton, titre, texte: phrases.join(" ")};
 }
 
-/* Pourquoi le bot n'a pris aucun trade, et quel réglage regarder */
+/* Signaux écartés parce que la position calculée passait sous le minimum du courtier : la phrase, et le dépôt à essayer.
+   Le robot note le solde qu'il aurait fallu : voir « soldes » dans etude.py. Un journal plus ancien ne le dit pas. */
+function tropPetit(t) {
+  const {signaux, lot_trop_petit: n} = t.resume.compteurs, [moitie, tous] = (t.etude?.soldes || []).map(arrondiHaut), nom = t.service ? "solde" : kraken() ? "capital" : "dépôt";
+  const ecartes = n < signaux ? `${pluriel(n, "signal", "signaux")} sur ${nb(signaux)}` : n > 1 ? `ses ${nb(n)} signaux` : "son seul signal";
+  const faudrait = !tous ? `Augmentez ce ${nom}, ou le risque par trade.` : n === 1 || moitie === tous ? `Il aurait fallu environ ${argent(tous, 0)}.` : `Il aurait fallu environ ${argent(moitie, 0)} pour en prendre la moitié, et ${argent(tous, 0)} pour les prendre tous.`;
+  return {depot: tous, texte: `Le bot a écarté ${ecartes} : avec ce ${nom}, la position à prendre était plus petite que le minimum ${kraken() ? "de Kraken" : "du courtier"}. ${faudrait}`};
+}
+const refaire = (t, depot) => ["agrandir", `${t.id}/${depot}`, `Refaire ce test avec ${argent(depot, 0)}`];
+
+/* Pourquoi le bot n'a pris aucun trade, et quel réglage regarder. action : comme dans suites() */
 export function sansTrade(t) {
   const c = t.resume.compteurs;
-  if (c.lot_trop_petit) return {texte: `Le bot a trouvé des entrées, mais la position calculée était ${nb(c.lot_trop_petit)} fois plus petite que le minimum autorisé. Augmentez ${kraken() ? "le capital" : "le dépôt"} du test, ou le risque par trade.`, etape: "argent"};
+  if (c.lot_trop_petit) { const {texte, depot} = tropPetit(t); return {texte, etape: "argent", action: depot && refaire(t, depot)}; }
   if (c.stop_trop_large) return {texte: `Le stop devait être placé plus loin que le maximum autorisé, ${nb(c.stop_trop_large)} fois. Augmentez le stop maximal.`, etape: "sortie"};
   if (c.signaux) return {texte: `Le bot a trouvé ${pluriel(c.signaux, "signal", "signaux")}, mais le prix n'est jamais venu toucher ses ordres. Allongez la durée de vie de l'ordre, ou rapprochez l'entrée du prix.`, etape: "entree"};
   return {texte: "Les conditions d'entrée n'ont jamais été réunies. Retirez un filtre, élargissez les horaires ou allongez la période.", etape: "entree"};
@@ -140,8 +195,18 @@ export function sansTrade(t) {
 /* Que faire ensuite ? Des essais à mener, jamais un conseil d'investissement.
    action : [nom de l'action, valeur, libellé du bouton] ou [null, adresse, libellé] pour un lien */
 export function suites(t, b) {
-  const r = t.resume, c = A.def.criteres, l = [], v = verification(t), f = facteurDe(r), lien = `#/bot/${b.id}`;
+  const r = t.resume, c = criteres(), l = [], v = verification(t), f = facteurDe(r), lien = `#/bot/${b.id}`;
   const ajouter = (titre, texte, action) => l.length < 3 && l.push({titre, texte, action});
+  const petits = r.compteurs.lot_trop_petit > r.compteurs.signaux / 5 && tropPetit(t);      // plus d'un signal sur cinq écarté faute d'argent
+  if (t.service) {
+    const jours = (lireDate(t.config.au) - lireDate(t.config.du)) / 864e5, reste = r.trades > 2 && jours > 2 ? (TRADES_DIRECT - r.trades) / r.trades * jours : 0;
+    if (r.trades < TRADES_DIRECT) ajouter("Laissez-lui du temps", `Il faut au moins ${TRADES_DIRECT} trades finis pour comparer un bot à son test.${reste ? ` À ce rythme, il y sera dans ${reste < 60 ? pluriel(Math.ceil(reste), "jour") : pluriel(Math.round(reste / 30.44), "mois", "mois")} environ.` : ""} Changer ses réglages maintenant ferait tout recommencer.`);
+    if (avantDirect(t)) ajouter("Comparez avec son test", "Trades par mois, part de gagnants, résultat moyen : de gros écarts veulent dire que le direct ne ressemble pas au passé.", [null, lienTest(t) + "/analyse/verification", "Voir les deux côte à côte"]);
+    if (petits) ajouter("Ce compte est petit pour cette stratégie", petits.texte);
+    if (r.net < 0 && r.trades >= TRADES_DIRECT) ajouter("Cherchez d'où viennent les pertes", "Un sens, une heure ou un jour perd-il plus que les autres ? Trop de stops touchés ? L'analyse le montre.", [null, lienTest(t) + "/analyse", "Ouvrir l'analyse"]);
+    ajouter("Relisez ses trades un par un", "Pour chacun, les bougies, l'entrée, le stop et la sortie. Le bot a-t-il fait ce que vous auriez fait avec la même règle ?", [null, lienTest(t) + "/trades", "Voir ses trades"]);
+    return l;
+  }
   if (t.role === "verification") {
     const o = origine(t);
     ajouter(r.net > 0 ? "Comparez les deux périodes" : "Méfiez-vous du premier résultat", r.net > 0 ? "Le bot se comporte-t-il de la même façon : nombre de trades, facteur de profit, baisse ?" : "Le bot gagnait peut-être par ajustement au passé. Revenez à des réglages plus simples plutôt que d'en ajouter.", o ? [null, "#/test/" + o.id, "Voir la première période"] : null);
@@ -149,6 +214,7 @@ export function suites(t, b) {
   }
   if (A.etat.direct && memesReglages(t.params, b.params) && reperes(t).every(x => x.ok)) ajouter("Regardez-le agir en direct", `Les quatre repères sont atteints. ${maj(aBlanc())}, vous verrez s'il se comporte de la même façon aux prix du moment, avec de l'argent fictif.`, versDirect(b));
   if (r.compteurs.arret_definitif) ajouter("Réduisez le risque par trade", "Le bot a atteint la baisse maximale fixée, et le reste de la période n'a pas été joué. Avec un risque plus petit, il ira au bout.", [null, lien + "/argent", "Régler le risque"]);
+  if (petits) ajouter(`Essayez avec un ${kraken() ? "capital" : "dépôt"} plus gros`, petits.texte, petits.depot ? refaire(t, petits.depot) : [null, lien + "/argent", "Revoir le risque par trade"]);
   if (r.trades < c.trades) ajouter("Obtenez plus de trades", "Allongez la période, essayez d'autres marchés ou retirez un filtre. Sans cela, le hasard pèse trop.", ["tester", b.id, "Préparer un test plus long"]);
   if (f < 1) ajouter("Cherchez d'où viennent les pertes", "Un sens, une heure ou un jour perd-il plus que les autres ? Trop de stops touchés ? L'analyse le montre.", [null, `#/test/${t.id}/analyse`, "Ouvrir l'analyse"]);
   if (f >= 1 && !v) ajouter("Vérifiez sur une période jamais vue", "Relancez le test en gardant une partie des prix de côté. C'est le meilleur contrôle contre la chance.", ["tester", b.id, "Préparer ce test"]);
@@ -166,7 +232,8 @@ export function phraseMois(mois) {
   if (!m.length) return "";
   const [mieux, pire] = [m.reduce((a, b) => b[1] > a[1] ? b : a), m.reduce((a, b) => b[1] < a[1] ? b : a)];
   const nom = k => lireDate(k + "-15").toLocaleDateString("fr-FR", {month: "long", year: "numeric"});
-  return `${nb(gagnants)} mois gagnants sur ${nb(m.length)}. Le meilleur est ${nom(mieux[0])} (${euros(mieux[1], 0)}), le pire ${nom(pire[0])} (${euros(pire[1], 0)}).`;
+  if (m.length === 1) return `Un seul mois pour l'instant, ${nom(m[0][0])} : ${euros(m[0][1], 0)}.`;
+  return `${nb(gagnants)} mois ${gagnants > 1 ? "gagnants" : "gagnant"} sur ${nb(m.length)}. Le meilleur est ${nom(mieux[0])} (${euros(mieux[1], 0)}), le pire ${nom(pire[0])} (${euros(pire[1], 0)}).`;
 }
 
 /* Le gain tient-il à quelques trades ? */
@@ -175,8 +242,8 @@ export function concentration(t) {
   if (gains.length < 5) return null;
   const trois = gains.slice(0, 3).reduce((a, b) => a + b, 0), reste = t.resume.net - trois;
   return {trois, reste, texte: t.resume.net <= 0 ? `Les trois meilleurs trades ont rapporté ${euros(trois, 0)}, sans suffire à couvrir les pertes.`
-    : reste > 0 ? `Sans ses trois meilleurs trades, le bot gagnerait encore ${nb(reste, 0)} €. Le résultat ne tient pas à quelques coups de chance.`
-    : `Sans ses trois meilleurs trades, le bot perdrait ${nb(-reste, 0)} €. Tout le résultat tient à eux : prudence.`};
+    : reste > 0 ? `Sans ses trois meilleurs trades, le bot gagnerait encore ${argent(reste, 0)}. Le résultat ne tient pas à quelques coups de chance.`
+    : `Sans ses trois meilleurs trades, le bot perdrait ${argent(-reste, 0)}. Tout le résultat tient à eux : prudence.`};
 }
 
 export function phraseSorties(raisons, total) {

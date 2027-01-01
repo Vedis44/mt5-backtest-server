@@ -3,6 +3,7 @@
 
 import {$, $$, ajuster, anciennete, api, bandeau, confirmer, dire, esc, fenetre, heure, icone, jour, session, solde, txt, typo, voyant} from "./outils.js";
 import {A} from "./donnees.js";
+import {pageAlertes} from "./alertes.js";
 import {contenuAcces} from "./pages.js";
 import {jaugePerte} from "./accueil.js";
 
@@ -98,23 +99,6 @@ export function monterOptions(zone) {
   minuterie = setTimeout(relire, 1500);
 }
 
-/* ---------------- Alertes ---------------- */
-
-const SORTES = [["trades", "Chaque achat et chaque vente", "Avec le prix, la raison et le résultat."], ["soucis", "Les soucis", "Une panne qui dure, un ordre refusé, la limite de perte atteinte."], ["resume", "Un résumé chaque soir", "À 20 h, une ligne par bot en service."]];
-
-async function pageAlertes() {
-  const r = await api("GET", "/api/alertes");
-  const choix = `<fieldset><legend>Ce que vous voulez recevoir</legend><div class="pile">${SORTES.map(([k, nom, texte]) => `<label class="case"><input type="checkbox" name="${k}" ${r[k] ? "checked" : ""}><span>${nom}<small>${texte}</small></span></label>`).join("")}</div></fieldset>
-    <fieldset><legend>Pour quels bots</legend><div class="seg">${[["tous", "Tous les bots"], ["reel", "Seulement avec de l'argent réel"]].map(([k, nom]) => `<label><input type="radio" name="comptes" value="${k}" ${r.comptes === k ? "checked" : ""}><span>${nom}</span></label>`).join("")}</div></fieldset>`;
-  const adresse = requis => `<div class="f"><label for="wh">Adresse du webhook</label><input id="wh" name="adresse" type="password" autocomplete="off" spellcheck="false" ${requis ? "required" : ""}><small class="doux">Elle commence par https://discord.com/api/webhooks/. Gardez-la pour vous : elle permet d'écrire dans votre salon.</small></div>`;
-  const marche = `<ul class="puces"><li>Dans Discord, ouvrez votre serveur. Un serveur à vous seul convient très bien.</li><li>À côté du nom d'un salon, appuyez sur la roue dentée, puis choisissez « Intégrations » et « Webhooks ».</li><li>Créez un webhook, puis copiez son adresse.</li></ul>`;
-  return `<div class="deux large-gauche"><section class="feuille dedans"><h2>${r.actif ? "Vos alertes Discord" : "Être prévenu sur Discord"}</h2>
-    ${r.actif ? (r.panne ? voyant("rouge", "Les messages n'arrivent plus") + `<p class="note rouge">${esc(r.panne)}</p>` : voyant("vert", r.quand ? `Actives, dernier message le ${jour(r.quand)} à ${heure(r.quand)}` : "Actives")) : `<p class="doux">Vos bots vous écrivent dans un salon Discord : vous savez ce qu'ils font sans ouvrir Cairn.</p>`}
-    <form data-f="alertes">${r.actif ? "" : marche + adresse(true)}${choix}${r.actif ? `<details><summary>Changer d'adresse</summary><div class="pile">${marche}${adresse()}</div></details>` : ""}${ERREUR}
-      <div class="rang"><button class="b p">${r.actif ? "Enregistrer" : "Enregistrer et envoyer un essai"}</button>${r.actif ? `<button type="button" class="b" data-a="essaialertes">Envoyer un essai</button><button type="button" class="b lien" data-a="arreteralertes">Ne plus rien recevoir</button>` : ""}</div></form></section>
-    <aside class="feuille dedans"><h2>Bon à savoir</h2><ul class="puces"><li>Ces réglages ne valent que pour vous. Chaque personne a les siens.</li><li>Une alerte informe, elle ne commande rien : personne ne peut piloter un bot depuis Discord.</li><li>Une coupure de moins de trois minutes ne déclenche pas de message.</li></ul></aside></div>`;
-}
-
 /* ---------------- État du serveur ---------------- */
 
 async function pageServeur() {
@@ -140,8 +124,6 @@ export const ACTIONS_OPTIONS = {
     l[+n].scrollIntoView({block: "nearest"});
   },
   fermerreel: () => confirmer("fermerreel", "", "Fermer le compte réel ?", `<p>Cairn oublie la clé, et plus aucun bot ne pourra utiliser d'argent réel. Supprimez-la aussi sur Kraken Pro : « Settings », onglet « API ».</p>${MOT_DE_PASSE("k7")}`, `<button class="b danger">Fermer le compte</button>`),
-  async essaialertes() { await api("POST", "/api/alertes/essai"); await session.redessiner(); dire("Message envoyé : regardez votre salon Discord."); },
-  arreteralertes: () => confirmer("arreteralertes", "", "Ne plus rien recevoir ?", `<p>Cairn oublie l'adresse de votre salon. Vos bots continuent comme avant.</p>`, `<button class="b danger">Arrêter les alertes</button>`),
   async relireserveur() { await session.redessiner(); dire("Vérifié."); },
 };
 
@@ -176,11 +158,4 @@ export const FORMULAIRES_OPTIONS = {
   },
   async limites(d) { await api("PUT", "/api/reel", nombres(d)); dispatchEvent(new Event("service")); await session.redessiner(); dire("Limites enregistrées."); },
   async fermerreel(d) { await api("DELETE", "/api/reel", {motdepasse: d.get("motdepasse")}); $("#fenetre").close(); dispatchEvent(new Event("service")); await session.redessiner(); dire("Compte réel fermé. Pensez à supprimer la clé sur Kraken."); },
-  async alertes(d) {
-    const neuve = d.get("adresse")?.trim();
-    await api("PUT", "/api/alertes", {adresse: neuve || "", comptes: d.get("comptes"), ...Object.fromEntries(SORTES.map(([k]) => [k, d.has(k)]))});
-    if (neuve) await api("POST", "/api/alertes/essai");        // un refus s'écrit sous l'adresse, à corriger
-    await session.redessiner(); dire(neuve ? "Alertes en place : un message d'essai vient de partir." : "Enregistré.");
-  },
-  async arreteralertes() { await api("DELETE", "/api/alertes"); $("#fenetre").close(); await session.redessiner(); dire("Alertes arrêtées."); },
 };

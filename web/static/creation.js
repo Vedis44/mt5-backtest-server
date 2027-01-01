@@ -3,7 +3,7 @@
    La galerie des modèles, pour tout choisir soi-même, reste en dessous : voir pages.js. */
 
 import {$, esc, icone, jour, memoire, nb, pluriel, solde, typo} from "./outils.js";
-import {A, capitalExemple, completer, libelle, nomCrypto} from "./donnees.js";
+import {A, capitalExemple, completer, libelle, nomCrypto, nomLibre} from "./donnees.js";
 import {periodeDe} from "./lancement.js";
 import {plan} from "./plan.js";
 import {STRATEGIES} from "./textes.js";
@@ -45,10 +45,7 @@ function lire(f) {
 const crypto = p => p.symbole.split("/")[0];
 /* « RSI BTC, 4 heures ». Un nom déjà pris reçoit un numéro. */
 export function nomPropose(p, toutes) {
-  const base = `${toutes ? COMPARAISON : libelle("setup", p.setup)} ${crypto(p)}, ${libelle("periode", p.periode)}`, pris = new Set(A.etat.bots.map(b => b.nom));
-  let nom = base;
-  for (let n = 2; pris.has(nom); n++) nom = `${base} (${n})`;
-  return nom;
+  return nomLibre(`${toutes ? COMPARAISON : libelle("setup", p.setup)} ${crypto(p)}, ${libelle("periode", p.periode)}`);
 }
 /* Garder une stratégie donne son nom au bot, sauf si la personne en avait choisi un autre */
 export const nomGarde = (b, t) => t.config.strategies && b.nom.startsWith(COMPARAISON + " ") ? nomPropose(t.params) : b.nom;

@@ -3,8 +3,9 @@
    Rien n'est relancé ici : tout se lit dans les tests déjà faits. */
 
 import {esc, heure, icone, jour, nb, pluriel, signe, txt} from "./outils.js";
-import {A, aBlanc, aMoi, dernierTest, ecarts, facteurTexte, kraken, libelle, reperes, testsDe, valeur, versDirect} from "./donnees.js";
+import {A, aBlanc, aMoi, dernierTest, detailEcarts, ecarts, facteurTexte, kraken, lireReglage, poser, reperes, testsDe, versDirect} from "./donnees.js";
 import {tracerColonnes} from "./graphiques.js";
+import {petit} from "./strategie.js";
 
 const couleur = x => x > 0 ? "plus" : x < 0 ? "moins" : "";
 
@@ -16,8 +17,9 @@ function marches(b, ref) {
 }
 /* Variantes parties des réglages de ref. Changer seulement le risque ne compte pas : le gain grossit, sa cause reste la même. */
 const voisins = (b, ref) => testsDe(b.id).filter(t => {
-  const e = ecarts(t.params, ref.params).map(f => f.k);
-  return t.role === "variante" && t.resume && e.every(k => k === t.config.varie || k === t.config.varie2) && e.some(k => k !== "risque");
+  if (t.role !== "variante" || !t.resume) return false;
+  const cles = [t.config.varie, t.config.varie2].filter(Boolean), pareil = cles.reduce((p, k) => poser(k, p, lireReglage(k, ref.params)), t.params);
+  return cles.some(k => k !== "risque" && lireReglage(k, t.params) !== lireReglage(k, ref.params)) && !ecarts(pareil, ref.params).length;
 });
 
 /* ---------------- Contrôles ----------------
@@ -27,13 +29,13 @@ const voisins = (b, ref) => testsDe(b.id).filter(t => {
 const combien = (n, total, un, des, e = "") => total === 1 ? n ? `l'${un}` : `aucun ${un}` : n === total ? `les ${total} ${des}` : `${n || "aucun" + e} des ${total} ${des}`;
 
 function controles(b, ref) {
-  const d = ecarts(ref.params, b.params), autres = marches(b, ref).filter(t => t.config.symbole !== ref.config.symbole), v = voisins(b, ref);
+  const d = detailEcarts(ref.params, b.params), autres = marches(b, ref).filter(t => t.config.symbole !== ref.config.symbole), v = voisins(b, ref);
   const gagne = l => l.filter(t => t.resume.net > 0).length, actions = {
     trades: ["tester", b.id, "Préparer un test plus long"], facteur: [null, `#/test/${ref.id}/analyse`, "Voir d'où vient le résultat"],
     baisse: ["varier", ref.id, "Essayer plusieurs risques"], verif: ["tester", b.id, "Garder une période de côté"]};
   return [
     {ok: !d.length, titre: "Testé avec ses réglages actuels", action: ["tester", b.id, "Tester les nouveaux réglages"],
-     texte: d.length ? `Changé depuis le dernier test : ${d.slice(0, 3).map(f => f.l.toLowerCase()).join(", ")}${d.length > 3 ? ` et ${pluriel(d.length - 3, "autre")}` : ""}.` : `Dernier test le ${jour(ref.cree)}.`},
+     texte: d.length ? `Changé depuis le dernier test : ${d.slice(0, 3).map(x => petit(x[1])).join(", ")}${d.length > 3 ? ` et ${pluriel(d.length - 3, "autre")}` : ""}.` : `Dernier test le ${jour(ref.cree)}.`},
     ...reperes(ref).map(x => ({...x, action: x.id === "verif" && x.ok === false ? [null, `#/test/${ref.id}/analyse/verification`, "Comparer les deux périodes"] : actions[x.id]})),
     {ok: autres.length ? gagne(autres) * 2 > autres.length : null, titre: "Il gagne aussi sur d'autres marchés", action: ["tester", b.id, "Essayer d'autres marchés"],
      texte: autres.length ? `En gain sur ${combien(gagne(autres), autres.length, "autre marché essayé", "autres marchés essayés")}.` : "Aucun autre marché essayé avec ces réglages."},
@@ -65,13 +67,16 @@ function historique(b) {
   for (const t of [...testsDe(b.id)].reverse()) {
     if (t.role !== "reglage" || !t.resume || vus.has(t.lot)) continue;      // le premier test d'un lancement porte sur le marché du bot
     vus.add(t.lot);                          // et sur la stratégie qu'il avait alors
-    const avant = l[l.length - 1]?.t, d = avant ? ecarts(avant.params, t.params) : [], pareil = !avant || ["du", "au", "depot", "levier", "modele", "fin"].every(k => t.config[k] === avant.config[k]);
+    const avant = l[l.length - 1]?.t, d = avant ? detailEcarts(avant.params, t.params) : [], pareil = !avant || ["du", "au", "depot", "levier", "modele", "fin"].every(k => t.config[k] === avant.config[k]);
     if (!avant || d.length || !pareil) l.push({t, avant, d, pareil});
   }
   return l.reverse();
 }
 /* « Objectif : 2 devient 3 × le risque » : l'unité une seule fois */
-const change = (f, p, q) => { const bas = x => f.t === "c" ? x.toLowerCase() : x; return `<li>${txt(f.l)} : ${esc(bas(libelle(f.k, p[f.k])))} <span class="doux">devient</span> <b>${esc(bas(valeur(f.k, q)))}</b></li>`; };
+function change([, nom, avant, apres]) {
+  const bas = x => ["Oui", "Non"].includes(x) ? x.toLowerCase() : x, unite = /^[\d,\s]+( .+)$/.exec(apres)?.[1] || "";
+  return avant || apres ? `<li>${txt(nom)} : ${esc(bas(unite && avant.endsWith(unite) ? avant.slice(0, -unite.length) : avant))} <span class="doux">devient</span> <b>${esc(bas(apres))}</b></li>` : `<li>${txt(nom)} <span class="doux">ont changé</span></li>`;
+}
 
 function changements(b) {
   const l = historique(b), essais = new Set(testsDe(b.id).filter(t => t.role !== "verification").map(t => JSON.stringify(t.params))).size;
@@ -81,7 +86,7 @@ function changements(b) {
     <p>${pluriel(essais, "réglage différent", "réglages différents")} essayés sur ce bot. Plus vous en essayez, plus le meilleur risque de l'être par hasard : changez une chose à la fois, et gardez une période de côté.</p>
     <div class="scroll"><table class="cliquable changements"><thead><tr><th scope="col">Test</th><th scope="col">Changement</th><th class="n" scope="col">Résultat</th><th class="n" scope="col">Trades</th><th class="n" scope="col">Facteur</th><th class="n" scope="col">Baisse max.</th></tr></thead><tbody>
     ${l.slice(0, 12).map(({t, avant, d, pareil}) => { const r = t.resume, a = pareil && avant?.resume, f = x => x.facteur ?? 0; return `<tr><td><a href="#/test/${t.id}">${jour(t.cree)}</a><small>${heure(t.cree)}${avant && !pareil ? ", autres conditions" : ""}</small></td>
-      <td class="libre">${avant ? d.length ? `<ul>${d.slice(0, 4).map(x => change(x, avant.params, t.params)).join("")}${d.length > 4 ? `<li class="doux">et ${pluriel(d.length - 4, "autre changement", "autres changements")}</li>` : ""}</ul>` : "Mêmes réglages, autre période ou autre capital" : "Premier test"}</td>
+      <td class="libre">${avant ? d.length ? `<ul>${d.slice(0, 4).map(change).join("")}${d.length > 4 ? `<li class="doux">et ${pluriel(d.length - 4, "autre changement", "autres changements")}</li>` : ""}</ul>` : "Mêmes réglages, autre période ou autre capital" : "Premier test"}</td>
       <td class="n ${couleur(r.net_pct)}" data-l="Résultat">${signe(r.net_pct, 1, true)} %${a ? ecart(a.net_pct, r.net_pct, e => `${signe(e, 1)} ${Math.abs(e) >= 2 ? "points" : "point"}`) : ""}</td><td class="n" data-l="Trades">${r.trades}</td>
       <td class="n" data-l="Facteur">${facteurTexte(r)}${a ? ecart(f(a), f(r), e => signe(e, 2)) : ""}</td><td class="n" data-l="Baisse max.">${nb(r.baisse, 1, true)} %${a ? ecart(a.baisse, r.baisse, e => signe(e, 1), -1) : ""}</td></tr>`; }).join("")}</tbody></table></div></section>`;
 }

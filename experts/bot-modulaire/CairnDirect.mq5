@@ -11,6 +11,7 @@
 //|    et ce que chacun doit faire (marche, pause ou fermer) ;         |
 //|  - etat.csv : écrit ici chaque seconde. Compte, prix, ordres ;     |
 //|  - symboles.csv : les symboles proposés par le courtier ;          |
+//|  - news.csv : les annonces économiques des prochains jours ;       |
 //|  - journal\ : un fichier par bot, toutes ses décisions ;           |
 //|  - memoire\ : un fichier par bot, pour reprendre après un arrêt.   |
 //|                                                                  |
@@ -19,7 +20,7 @@
 //| trade restent chez le courtier.                                   |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.50"
+#property version   "2.00"
 #property description "Bots en direct sur un compte démo, pilotés par la page web Cairn"
 
 #include "Bot.mqh"
@@ -36,6 +37,7 @@ string g_consignes  = "";           // dernières consignes lues
 long   g_compte     = 0;            // compte relié dans la page (0 = aucun)
 int    g_symboles   = -1;           // nombre de symboles déjà écrits
 ulong  g_etatLe     = 0;            // dernière écriture de l'état, en millisecondes
+ulong  g_newsLe     = 0;            // prochaine copie du calendrier des annonces, en millisecondes
 
 //+------------------------------------------------------------------+
 //| Démarrage et arrêt                                               |
@@ -52,6 +54,7 @@ int OnInit()
    g_compte    = 0;
    g_symboles  = -1;
    g_etatLe    = 0;
+   g_newsLe    = 0;
    Comment("Cairn : ce graphique fait tourner vos bots. Ne le fermez pas : tout se commande dans la page En direct.");
    if(!EventSetMillisecondTimer(PAUSE_MS))
       return INIT_FAILED;
@@ -109,6 +112,7 @@ void OnTimer()
       return;
    }
    LireConsignes();
+   CopierNews();
    string verdict = Verdict();
    if(verdict == "ok")
       for(int i = 0; i < ArraySize(g_bots); i++)
@@ -123,6 +127,18 @@ void OnTimer()
       EcrireEtat(verdict);
       EcrireSymboles();
    }
+}
+
+// Copie les annonces d'il y a une semaine à dans trois semaines, toutes les six heures. En cas d'échec, nouvel essai une minute plus tard.
+void CopierNews()
+{
+   if(GetTickCount64() < g_newsLe || !TerminalInfoInteger(TERMINAL_CONNECTED) || TimeTradeServer() == 0)
+      return;
+   datetime maintenant = TimeTradeServer();
+   bool copie = g_calendrier.Exporter("cairn\\news.csv", false, maintenant - 7 * 86400, maintenant + 21 * 86400) > 0;
+   if(!copie)
+      g_calendrier.Charger("cairn\\news.csv", false);
+   g_newsLe = GetTickCount64() + (copie ? 6 * 3600 * 1000 : 60000);
 }
 
 // « ok », ou la raison pour laquelle aucun bot n'agit
@@ -149,7 +165,10 @@ string Verdict()
 //| Consignes de la page                                             |
 //| « COMPTE;numéro », puis pour chaque bot                           |
 //| « BOT;id;magique;symbole;période;consigne » suivi de ses réglages, |
-//| « R;nom;valeur ». La dernière ligne est « FIN ».                   |
+//| « R;nom;valeur », puis des blocs de sa stratégie par étapes s'il   |
+//| en a une, « S;... » (voir Strategie.mqh). Après les bots, ce que   |
+//| la page demande pour un trade précis : « GESTE;id;fermer;numéro »  |
+//| ou « GESTE;id;proteger;numéro ». Dernière ligne : « FIN ».         |
 //+------------------------------------------------------------------+
 void LireConsignes()
 {
@@ -158,7 +177,11 @@ void LireConsignes()
       return;
    g_consignes = texte;
    for(int i = 0; i < ArraySize(g_bots); i++)
+   {
       g_bots[i].m_vu = false;
+      g_bots[i].m_positionAFermer   = 0;
+      g_bots[i].m_positionAProteger = 0;
+   }
 
    string lignes[], c[], d[];
    int n = StringSplit(texte, '\n', lignes);
@@ -167,6 +190,14 @@ void LireConsignes()
       int k = StringSplit(lignes[i], ';', c);
       if(k == 2 && c[0] == "COMPTE")
          g_compte = StringToInteger(c[1]);
+      if(k == 4 && c[0] == "GESTE")
+      {
+         int vise = Trouver(c[1]);
+         if(vise >= 0 && c[2] == "fermer")
+            g_bots[vise].m_positionAFermer   = StringToInteger(c[3]);
+         if(vise >= 0 && c[2] == "proteger")
+            g_bots[vise].m_positionAProteger = StringToInteger(c[3]);
+      }
       if(k != 6 || c[0] != "BOT")
          continue;
       int rang = Trouver(c[1]);
@@ -174,11 +205,14 @@ void LireConsignes()
       {
          Reglages reglages;
          ZeroMemory(reglages);
-         int recus = 0;
-         for(int j = i + 1; j < n && StringSplit(lignes[j], ';', d) == 3 && d[0] == "R"; j++)
+         int recus = 0, j = i + 1;
+         for(; j < n && StringSplit(lignes[j], ';', d) == 3 && d[0] == "R"; j++)
             if(reglages.Donner(d[1], d[2]))
                recus++;
-         rang = Ajouter(c[1], StringToInteger(c[2]), c[3], (ENUM_TIMEFRAMES)StringToInteger(c[4]), reglages, recus);
+         string recette = "";
+         for(; j < n && StringFind(lignes[j], "S;") == 0; j++)
+            recette += lignes[j] + "\n";
+         rang = Ajouter(c[1], StringToInteger(c[2]), c[3], (ENUM_TIMEFRAMES)StringToInteger(c[4]), reglages, recus, recette);
       }
       g_bots[rang].m_vu = true;
       g_bots[rang].m_consigne = (int)StringToInteger(c[5]);
@@ -197,12 +231,13 @@ int Trouver(const string id)
    return -1;
 }
 
-int Ajouter(const string id, const long magique, const string symbole, const ENUM_TIMEFRAMES unite, const Reglages &reglages, const int recus)
+int Ajouter(const string id, const long magique, const string symbole, const ENUM_TIMEFRAMES unite, const Reglages &reglages, const int recus,
+            const string recette)
 {
    int rang = ArraySize(g_bots);
    ArrayResize(g_bots, rang + 1);
    g_bots[rang] = new Bot();
-   g_bots[rang].Preparer(id, reglages, symbole, unite, magique, true);
+   g_bots[rang].Preparer(id, reglages, symbole, unite, magique, true, recette);
    if(recus != NB_REGLAGES)
       g_bots[rang].m_refus = "Réglages incomplets : la page et le robot n'ont pas la même version";
    Print("Bot " + id + " sur " + symbole + " : " + (g_bots[rang].m_refus == "" ? "prêt" : g_bots[rang].m_refus));

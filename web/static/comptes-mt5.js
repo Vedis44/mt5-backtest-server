@@ -1,7 +1,7 @@
 /* Ce que « En direct » a de propre à MetaTrader : les comptes démo et réel, chacun dans son MetaTrader sur la VM.
    comptes-kraken.js donne les mêmes fonctions pour Kraken ; direct.js et suivi.js choisissent selon l'installation. */
 
-import {$, api, apresCoup, confirmer, esc, icone, lexique, nb, solde, txt, typo, voyant} from "./outils.js";
+import {$, api, apresCoup, confirmer, couleur, decimales, dire, esc, icone, lexique, lireService, montant, nb, solde, txt, typo, voyant} from "./outils.js";
 import {A} from "./donnees.js";
 
 export const NOMS = {demo: "Démo", reel: "Réel"};
@@ -136,9 +136,32 @@ export function suivreChamp(f, el, b, t, c) {
   return {argent: `Chaque trade perdu coûtera environ ${solde(Math.round(e.solde * b.params.risque) / 100, e.devise)}, soit ${nb(b.params.risque)} % du solde${c.nom === "demo" ? ", en argent fictif" : ""}.`, notes};
 }
 
+/* ---------------- Fermer ou protéger le trade ouvert, sans arrêter le bot ---------------- */
+
+/* Le stop est au prix d'entrée, ou mieux. Un prix d'entrée moyen peut avoir une décimale de plus que le stop. */
+const protege = t => t.sens * (t.stop - t.entree) > -t.entree / 1e5;
+export function gestes(s, t, prix) {
+  if (!t.position) return "";
+  if (s.fermer === t.position) return `<p class="petit doux">Fermeture demandée : elle part dans quelques secondes.</p>`;
+  const sur = protege(t), demandee = s.proteger === t.position;
+  return `<div class="gestes-trade"><button class="b" data-a="fermertrade" data-id="${s.id}">${icone("non")}Fermer ce trade</button>${sur || demandee ? "" : `<button class="b" data-a="protegertrade" data-id="${s.id}">${icone("bouclier")}Protéger ce trade</button>`}</div>
+    <p class="petit doux">${sur ? "Ce trade est protégé : son stop est au prix d'entrée, ou mieux." : demandee ? `Protection demandée : le stop viendra à ${prix(t.entree)}, le prix d'entrée, dès que le trade sera en gain.` : `« Protéger » amène le stop à ${prix(t.entree)}, le prix d'entrée : le trade ne risque plus que ses frais.`}</p>`;
+}
+
 /* ---------------- Boutons et formulaires propres à MetaTrader ---------------- */
 
 export const ACTIONS = {
+  async fermertrade(id) {
+    const s = await lireService(id), t = s?.etat?.trade;
+    if (!t?.position) return dire("Ce bot n'a plus de trade ouvert.");
+    confirmer("geste", id, "Fermer ce trade ?", `<p>« ${esc(s.nom)} » ferme ${t.sens > 0 ? "son achat" : "sa vente"} de ${nb(t.lots, 3)} lot sur ${esc(s.symbole)}, au prix du moment. Résultat du trade : <b class="${couleur(t.gain)}">${esc(montant(t.gain, s.devise, 2, true))}</b> environ.</p><p>Il reste en service et cherchera le signal suivant.</p>`, `<button class="b danger">Fermer ce trade</button>`, `data-geste="fermertrade" data-position="${t.position}"`, "Laisser le trade");
+  },
+  async protegertrade(id) {
+    const s = await lireService(id), t = s?.etat?.trade, c = s?.etat?.cours;
+    if (!t?.position) return dire("Ce bot n'a plus de trade ouvert.");
+    const chiffres = decimales([t.stop, t.entree]), prix = x => nb(x, chiffres, true), enGain = c && t.sens * ((t.sens > 0 ? c.bid : c.ask) - t.entree) > 0;
+    confirmer("geste", id, "Protéger ce trade ?", `<p>Son stop passe de ${prix(t.stop)} à ${prix(t.entree)}, le prix d'entrée. Si le prix revient jusque-là, le trade finit à peu près à zéro.${enGain ? "" : " <b>Pour l'instant, ce trade perd :</b> le stop viendra dès qu'il sera en gain."}</p><p class="doux">Le stop ne reculera plus. Un petit retour du prix peut donc finir le trade plus tôt que prévu.</p>`, `<button class="b p">Protéger</button>`, `data-geste="proteger" data-position="${t.position}"`);
+  },
   async metatrader(action, el) {
     const nom = el.dataset.compte, graphique = $("#graphique")?.value.trim(), n = A.etat.direct.services.filter(s => s.compte === nom).length;
     if (action === "fermer" && n) return confirmer("fermermetatrader", nom, "Fermer MetaTrader ?", `<p>${n > 1 ? `Les ${n} bots en service n'agiront plus` : "Le bot en service n'agira plus"} : aucune nouvelle entrée, et aucun stop déplacé. Les stops et les objectifs déjà placés restent actifs chez le courtier.</p>`, `<button class="b danger">Fermer MetaTrader</button>`);

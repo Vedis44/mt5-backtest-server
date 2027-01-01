@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Enregistrement des bots et des tests dans une base SQLite (un seul fichier)."""
+"""Enregistrement des bots et des tests dans une base SQLite (un seul fichier), et écriture des petits fichiers à côté."""
 
 import json
+import os
 import secrets
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +28,10 @@ CREATE TABLE IF NOT EXISTS idees (           -- stratégies décrites par les ut
     id TEXT PRIMARY KEY, auteur TEXT NOT NULL, nom TEXT NOT NULL, reponses TEXT NOT NULL,
     etat TEXT NOT NULL,         -- brouillon, envoye, programme
     cree TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS strategies (      -- « Mes stratégies » : des règles gardées à part, à donner à un ou plusieurs bots
+    id TEXT PRIMARY KEY, nom TEXT NOT NULL, auteur TEXT NOT NULL,
+    params TEXT NOT NULL,       -- des réglages complets : un bot créé avec elle part de là
+    notes TEXT NOT NULL, cree TEXT NOT NULL, modifie TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS comptes (         -- comptes en direct, un MetaTrader chacun : voir direct.py
     nom TEXT PRIMARY KEY,                    -- demo ou reel
     voulu INTEGER NOT NULL DEFAULT 0,        -- 1 = son MetaTrader doit rester ouvert
@@ -38,8 +44,35 @@ CREATE TABLE IF NOT EXISTS services (        -- bots mis en service sur un compt
     params TEXT NOT NULL,       -- copie : modifier le bot ensuite ne change rien ici
     symbole TEXT NOT NULL,
     consigne TEXT NOT NULL,     -- marche, pause, fin, fermer
-    cree TEXT NOT NULL, fini TEXT);
+    cree TEXT NOT NULL, fini TEXT,
+    fermer INTEGER NOT NULL DEFAULT 0,       -- trade à fermer tout de suite, sans arrêter le bot : son numéro chez le courtier
+    proteger INTEGER NOT NULL DEFAULT 0);    -- trade dont le stop doit revenir au prix d'entrée
+CREATE TABLE IF NOT EXISTS reperes (         -- repères de lecture choisis par une personne, à la place de ceux de départ
+    nom TEXT PRIMARY KEY, valeurs TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS activite (        -- qui a demandé quoi aux comptes et aux bots en service
+    n INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT NOT NULL, qui TEXT NOT NULL, quoi TEXT NOT NULL);
 """
+# Colonnes ajoutées après la version 1 : une base existante est complétée sans rien perdre.
+# bots.strategie : celle de « Mes stratégies » que suit le bot, ou rien
+AJOUTS = {"bots": {"auteur": "TEXT NOT NULL DEFAULT ''", "notes": "TEXT NOT NULL DEFAULT ''", "strategie": "TEXT NOT NULL DEFAULT ''"},
+          "services": {"fermer": "INTEGER NOT NULL DEFAULT 0", "proteger": "INTEGER NOT NULL DEFAULT 0"}}
+ACTIVITE_GARDEE = 1000      # demandes gardées au plus
+
+
+def remplacer(fichier, octets):
+    """
+    Écrit à côté, puis remplace le fichier d'un seul coup : personne ne le lit à moitié écrit. Sous Windows, quelqu'un
+    qui le lit à cet instant l'empêche : nouvel essai pendant deux secondes. Renvoie False si rien n'y fait.
+    """
+    provisoire = fichier.with_suffix(".tmp")
+    provisoire.write_bytes(octets)
+    for _ in range(20):
+        try:
+            os.replace(provisoire, fichier)
+            return True
+        except PermissionError:
+            time.sleep(0.1)
+    return False
 
 
 @contextmanager
@@ -58,11 +91,11 @@ def preparer():
     DONNEES.mkdir(exist_ok=True)
     with connexion() as con:
         con.executescript(SCHEMA)
-        # Colonnes ajoutées après la version 1 : une base existante est complétée sans rien perdre
-        presentes = [c["name"] for c in con.execute("PRAGMA table_info(bots)")]
-        for colonne in ("auteur", "notes"):
-            if colonne not in presentes:
-                con.execute(f"ALTER TABLE bots ADD COLUMN {colonne} TEXT NOT NULL DEFAULT ''")
+        for table, colonnes in AJOUTS.items():
+            presentes = [c["name"] for c in con.execute(f"PRAGMA table_info({table})")]
+            for colonne, sorte in colonnes.items():
+                if colonne not in presentes:
+                    con.execute(f"ALTER TABLE {table} ADD COLUMN {colonne} {sorte}")
 
 
 def identifiant():
@@ -94,17 +127,18 @@ def bot(ident):
     return _lire(l) if l else None
 
 
-def creer_bot(nom, params, auteur):
+def creer_bot(nom, params, auteur, notes="", strategie=""):
     ident = identifiant()
     with connexion() as con:
-        con.execute("INSERT INTO bots (id, nom, params, cree, auteur) VALUES (?, ?, ?, ?, ?)",
-                    (ident, nom, json.dumps(params), maintenant(), auteur))
+        con.execute("INSERT INTO bots (id, nom, params, cree, auteur, notes, strategie) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (ident, nom, json.dumps(params), maintenant(), auteur, notes, strategie))
     return ident
 
 
-def modifier_bot(ident, nom, params, notes):
+def modifier_bot(ident, nom, params, notes, strategie):
     with connexion() as con:
-        con.execute("UPDATE bots SET nom = ?, params = ?, notes = ? WHERE id = ?", (nom, json.dumps(params), notes, ident))
+        con.execute("UPDATE bots SET nom = ?, params = ?, notes = ?, strategie = ? WHERE id = ?",
+                    (nom, json.dumps(params), notes, strategie, ident))
 
 
 def attribuer_bots_sans_auteur(nom):
@@ -113,9 +147,9 @@ def attribuer_bots_sans_auteur(nom):
 
 
 def completer_reglages(defauts):
-    """Un réglage ajouté par une mise à jour prend sa valeur de départ dans les bots et les tests déjà enregistrés."""
+    """Un réglage ajouté par une mise à jour prend sa valeur de départ dans tout ce qui est déjà enregistré."""
     with connexion() as con:
-        for table in ("bots", "tests", "services"):
+        for table in ("bots", "strategies", "tests", "services"):
             for l in con.execute(f"SELECT id, params FROM {table}").fetchall():
                 params = json.loads(l["params"])
                 if defauts.keys() - params.keys():
@@ -125,6 +159,39 @@ def completer_reglages(defauts):
 def supprimer_bot(ident):
     with connexion() as con:
         con.execute("DELETE FROM bots WHERE id = ?", (ident,))
+
+
+# --- « Mes stratégies » ---------------------------------------------------
+
+def strategies():
+    """La dernière modifiée d'abord."""
+    with connexion() as con:
+        return [_lire(l) for l in con.execute("SELECT * FROM strategies ORDER BY modifie DESC, rowid DESC")]
+
+
+def strategie(ident):
+    with connexion() as con:
+        l = con.execute("SELECT * FROM strategies WHERE id = ?", (ident,)).fetchone()
+    return _lire(l) if l else None
+
+
+def creer_strategie(nom, params, auteur, notes=""):
+    ident = identifiant()
+    with connexion() as con:
+        con.execute("INSERT INTO strategies VALUES (?, ?, ?, ?, ?, ?, ?)", (ident, nom, auteur, json.dumps(params), notes, maintenant(), maintenant()))
+    return ident
+
+
+def modifier_strategie(ident, nom, params, notes):
+    with connexion() as con:
+        con.execute("UPDATE strategies SET nom = ?, params = ?, notes = ?, modifie = ? WHERE id = ?", (nom, json.dumps(params), notes, maintenant(), ident))
+
+
+def supprimer_strategie(ident):
+    """Les bots qui la suivaient gardent leurs règles : chacun en a sa copie."""
+    with connexion() as con:
+        con.execute("UPDATE bots SET strategie = '' WHERE strategie = ?", (ident,))
+        con.execute("DELETE FROM strategies WHERE id = ?", (ident,))
 
 
 # --- Tests --------------------------------------------------------------
@@ -155,6 +222,26 @@ def ajouter_tests(bot_id, liste):
 def nombre_en_attente():
     with connexion() as con:
         return con.execute("SELECT COUNT(*) FROM tests WHERE etat IN ('attente', 'cours')").fetchone()[0]
+
+
+def lots_en_attente():
+    """Les lancements qui ne sont pas encore finis."""
+    with connexion() as con:
+        return {l[0] for l in con.execute("SELECT DISTINCT lot FROM tests WHERE etat IN ('attente', 'cours')")}
+
+
+def lots_apres(ligne):
+    """Les lancements ajoutés à la table après cette ligne, et sa dernière ligne."""
+    with connexion() as con:
+        lots = {l[0] for l in con.execute("SELECT DISTINCT lot FROM tests WHERE rowid > ?", (ligne,))}
+        return lots, con.execute("SELECT COALESCE(MAX(rowid), 0) FROM tests").fetchone()[0]
+
+
+def tests_du_lot(lot):
+    """Avec le nom et l'auteur du bot, dans l'ordre du lancement."""
+    with connexion() as con:
+        return [_lire(l) for l in con.execute("SELECT t.id, t.role, t.etat, t.config, t.resume, t.erreur, b.nom, b.auteur FROM tests t JOIN bots b ON b.id = t.bot "
+                                              "WHERE t.lot = ? ORDER BY t.rowid", (lot,))]
 
 
 def prochain_test():
@@ -251,6 +338,12 @@ def changer_consigne(ident, consigne):
         con.execute("UPDATE services SET consigne = ? WHERE id = ? AND fini IS NULL", (consigne, ident))
 
 
+def demander_geste(ident, geste, position):
+    """geste : fermer ou proteger, d'après direct.py, jamais d'après la page."""
+    with connexion() as con:
+        con.execute(f"UPDATE services SET {geste} = ? WHERE id = ? AND fini IS NULL", (position, ident))
+
+
 def finir_service(ident):
     with connexion() as con:
         con.execute("UPDATE services SET fini = ? WHERE id = ? AND fini IS NULL", (maintenant(), ident))
@@ -259,3 +352,32 @@ def finir_service(ident):
 def supprimer_service(ident):
     with connexion() as con:
         con.execute("DELETE FROM services WHERE id = ? AND fini IS NOT NULL", (ident,))
+
+
+# --- Qui a demandé quoi ---------------------------------------------------
+
+def reperes(nom):
+    """Les repères de lecture que cette personne a changés, sinon rien : voir « criteres » dans reglages.json."""
+    with connexion() as con:
+        l = con.execute("SELECT valeurs FROM reperes WHERE nom = ?", (nom,)).fetchone()
+        return json.loads(l[0]) if l else {}
+
+
+def regler_reperes(nom, valeurs):
+    """valeurs vide : retour aux repères de départ."""
+    with connexion() as con:
+        con.execute("DELETE FROM reperes WHERE nom = ?", (nom,))
+        if valeurs:
+            con.execute("INSERT INTO reperes VALUES (?, ?)", (nom, json.dumps(valeurs)))
+
+
+def noter_activite(qui, quoi):
+    with connexion() as con:
+        con.execute("INSERT INTO activite (quand, qui, quoi) VALUES (?, ?, ?)", (maintenant(), qui, quoi))
+        con.execute("DELETE FROM activite WHERE n <= (SELECT MAX(n) FROM activite) - ?", (ACTIVITE_GARDEE,))
+
+
+def activite(nombre):
+    """Dernières demandes, la plus récente d'abord."""
+    with connexion() as con:
+        return [dict(l) for l in con.execute("SELECT quand, qui, quoi FROM activite ORDER BY n DESC LIMIT ?", (nombre,))]

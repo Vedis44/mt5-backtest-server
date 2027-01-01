@@ -1,8 +1,12 @@
 /* Pages générales : accueil, modèles, stratégies, guide, accès et connexion. */
 
-import {$, $$, api, bandeau, esc, icone, jour, memoire, nb, pluriel, riche, signe, txt, typo} from "./outils.js";
-import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, enService, facteurTexte, kraken, libelle, LIEN_BOTS, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
+import {$, $$, api, bandeau, esc, icone, memoire, nb, pluriel, riche, signe, txt, typo} from "./outils.js";
+import {A, aMoi, bot, capitalExemple, completer, dernierTest, enCours, enService, facteurTexte, kraken, libelle, LIEN_BOTS, nomStrategie, resumeBot, sensTexte, testsDe, ventes} from "./donnees.js";
+import {dessinsBlocs, dessinsPrets, ETATS_IDEE, galerie, idees, marcheDesBots, miennes, pageBibliotheque, porte, pretes} from "./bibliotheque.js";
 import {pageCreation} from "./creation.js";
+import {parEtapes} from "./strategie.js";
+import {catalogue} from "./createur.js";
+import {dessinPlan} from "./dessins.js";
 import {boutonDe, chemin, parcours, pierres, prochaine} from "./parcours.js";
 import {ETAPES, EXEMPLE, STRATEGIES, aide, etapesDe, selon} from "./textes.js";
 import {GUIDE, LEXIQUE, SEULEMENT} from "./guide.js";
@@ -28,7 +32,7 @@ export function pageAccueil() {
     <p class="vide feuille" id="rien" hidden>Aucun bot ne correspond à cette recherche.</p>`;
 }
 
-const texteBot = b => esc(`${b.nom} ${resumeBot(b.params)}`.toLowerCase());
+const texteBot = b => esc(`${b.nom} ${nomStrategie(b)} ${resumeBot(b.params)}`.toLowerCase());
 const dessinBot = b => `<a class="dessin" href="#/bot/${b.id}" tabindex="-1" aria-hidden="true">${plan(b.params, {largeur: 150, hauteur: 84, detail: "mini", sens: b.params.sens === "ventes" ? -1 : 1})}</a>`;
 const outilsBot = b => `<button class="b carre lien" data-a="copier" data-id="${b.id}" title="Dupliquer" aria-label="Dupliquer ${esc(b.nom)}">${icone("copier")}</button>${aMoi(b) ? `<button class="b carre lien" data-a="supprimer" data-id="${b.id}" title="Supprimer" aria-label="Supprimer ${esc(b.nom)}">${icone("effacer")}</button>` : ""}`;
 
@@ -48,7 +52,7 @@ function ligneBot(b) {
       <dl><div><dt>Trades</dt><dd>${r.trades}</dd></div><div><dt>Facteur</dt><dd>${facteurTexte(r)}</dd></div><div><dt>Baisse</dt><dd>${nb(r.baisse, 1)} %</dd></div><div><dt>Repères</dt><dd>${pastilles(t)}</dd></div></dl>`
     : r ? `<div class="attente"><a href="#/test/${t.id}">Aucun trade au dernier test</a></div>` : `<div class="attente doux">Pas encore testé</div>`;
   return `<article class="bot" data-texte="${texteBot(b)}">${dessinBot(b)}
-    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a>${s ? `<a class="badge${s.compte === "reel" ? " vrai" : ""}" href="#/direct/${s.id}">${s.compte === "reel" ? "Argent réel" : "En service"}</a>` : ""}</h3><p class="petit doux">${txt(libelle("setup", p.setup))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}, ${sensTexte(p)}</p></div>
+    <div class="quoi"><h3><a href="#/bot/${b.id}">${esc(b.nom)}</a>${s ? `<a class="badge${s.compte === "reel" ? " vrai" : ""}" href="#/direct/${s.id}">${s.compte === "reel" ? "Argent réel" : "En service"}</a>` : ""}</h3><p class="petit doux">${txt(nomStrategie(b))}<br>${esc(p.symbole)}, ${txt(libelle("periode", p.periode))}, ${sensTexte(p)}</p></div>
     <div class="chiffres">${chiffres}</div>
     <div class="rang actions">${a ? `<button class="b" data-a="tester" data-id="${b.id}">${icone("tester")}Tester</button>` : ""}${outilsBot(b)}</div></article>`;
 }
@@ -78,32 +82,36 @@ function premiersPas() {
 function accueilVide() {
   const p = completer(A.def.modeles[0].r);
   return `${bandeau("bots", "Créez votre premier bot", "Choisissez une stratégie, réglez-la étape par étape, puis testez-la sur des années de prix passés. Sans programmer, et sans argent réel.", `<a class="b p" href="#/nouveau">${icone("plus")}Créer un bot</a><a class="b" href="#/guide">Lire le guide</a>`)}
-    <div class="bienvenue"><div><h2>Comment ça se passe</h2><ol class="numeros grands">${["Vous partez d'un modèle.", "Vous réglez l'entrée, la sortie et le risque. Un schéma suit chaque choix.", "Cairn rejoue le bot sur les prix passés et vous explique le résultat."].map(x => `<li>${x}</li>`).join("")}</ol></div>
-    <figure class="feuille">${plan(p, {largeur: 560, hauteur: 380, capital: capitalExemple(), numeros: false})}<figcaption class="petit doux">Un trade du modèle « ${txt(A.def.modeles[0].n)} ». Prix inventés.</figcaption></figure></div>`;
+    <div class="bienvenue"><div><h2>Comment ça se passe</h2><ol class="numeros grands">${[kraken() ? "Vous partez d'un modèle." : "Vous choisissez une stratégie prête, ou vous créez la vôtre.", "Vous réglez l'entrée, la sortie et le risque. Un schéma suit chaque choix.", "Cairn rejoue le bot sur les prix passés et vous explique le résultat."].map(x => `<li>${x}</li>`).join("")}</ol></div>
+    <figure class="feuille">${plan(p, {largeur: 560, hauteur: 380, capital: capitalExemple(), numeros: false})}<figcaption class="petit doux">Un trade de la stratégie « ${txt(A.def.modeles[0].n)} ». Prix inventés.</figcaption></figure></div>`;
 }
 
-/* ---------------- Nouveau bot : choix du modèle ---------------- */
+/* ---------------- Nouveau bot ----------------
+   Cairn MT5 : une stratégie prête, une à construire (createur.js), un plan à importer (importer.js), ou une de « Mes stratégies ».
+   Cairn Kraken : quatre questions (creation.js), puis les mêmes modèles. */
 
 export function pageNouveau() {
-  const texte = "Un modèle est un bot complet, prêt à tester. Vous pourrez changer chaque réglage ensuite, même la stratégie.";
-  return `<a class="retour" href="${LIEN_BOTS()}">${icone("retour")}Bots</a>${kraken() ? `${pageCreation()}<div class="tete modeles"><div><h2>Ou partez d'un modèle</h2><p class="doux">${texte}</p></div></div>` : `<div class="tete"><div><h1>Choisir un modèle</h1><p class="doux">${texte}</p></div></div>`}
-    <div class="galerie">${A.def.modeles.map((m, i) => {
-      const p = completer(m.r);
-      return `<article class="feuille modele">${plan(p, {largeur: 380, hauteur: 190, detail: "carte"})}<div class="dedans"><h2>${txt(m.n)}${i || kraken() ? "" : `<span class="badge">Pour commencer</span>`}</h2><p>${txt(m.d)}</p>
-        <p class="petit doux">${esc(p.symbole)}, bougies de ${txt(libelle("periode", p.periode))}, ${nb(p.risque)} % de risque, objectif à ${nb(p.ratio)} fois le risque</p>
-        <div class="rang"><button class="b ${i || kraken() ? "" : "p"}" data-a="creer" data-id="${m.id}">Partir de ce modèle</button><a class="b lien" href="#/strategie/${p.setup}">Comment ça marche</a></div></div></article>`;
-    }).join("")}</div>`;
+  const texte = "Un modèle est un bot complet, prêt à tester. Vous pourrez changer chaque réglage ensuite, même la stratégie.", retour = `<a class="retour" href="${LIEN_BOTS()}">${icone("retour")}Bots</a>`;
+  if (kraken()) return `${retour}${pageCreation()}<div class="tete modeles"><div><h2>Ou partez d'un modèle</h2><p class="doux">${texte}</p></div></div>${galerie(A.def.modeles)}`;
+  const n = A.etat.strategies.length;
+  return `${retour}<div class="tete"><div><h1>Créer un bot</h1><p class="doux">Un bot suit une stratégie, sur un marché, avec le risque que vous fixez. Commencez par la stratégie : elle reste modifiable ensuite.</p></div></div>
+    <div class="portes">${porte(dessinsPrets(), n ? "Prendre une stratégie déjà là" : "Partir d'une stratégie prête", n ? `L'une des vôtres, ou une stratégie prête : RSI, supports et résistances, sweep de liquidités.` : "Des bots complets, déjà réglés : RSI, supports et résistances, sweep de liquidités. Vous en choisissez un, vous le testez, vous l'ajustez.", `<button class="b" data-a="voirpretes">Voir les ${A.def.modeles.length + n} stratégies</button>`)}
+      ${porte(dessinsBlocs(), "Créer ma stratégie", "Vous avez votre règle en tête ? Assemblez-la bloc par bloc, sans fichier ni code. Elle reste dans Mes stratégies, puis vous l'ajoutez à un bot.", `<button class="b p" data-a="creerstrategie" data-id="etapes">${icone("plus")}Créer ma stratégie</button>`)}
+      ${porte(dessinPlan(), "Importer une stratégie", "Votre plan est déjà écrit, en PDF ou en texte ? Votre IA le traduit, Cairn vous le fait relire et en fait un bot.", `<a class="b" href="#/importer">Importer une stratégie</a>`)}</div>
+    <div class="tete modeles" id="pretes" tabindex="-1"><div><h2>Choisir une stratégie</h2><p class="doux">Un clic crée le bot, prêt à tester. Vous pourrez changer chaque réglage ensuite.</p></div>${marcheDesBots()}</div>
+    ${miennes()}${pretes()}`;
 }
 
 /* ---------------- Stratégies ---------------- */
 
-const ETATS_IDEE = {brouillon: "Brouillon", envoye: "À programmer", programme: "Programmée"};
+/* Cairn MT5 : les trois onglets de bibliotheque.js */
+const PRETES = () => A.etat.strategies ? ["#/strategies/pretes", "Stratégies prêtes"] : ["#/strategies", "Stratégies"];
+export const LIEN_IDEES = () => A.etat.strategies ? "#/strategies/creer" : "#/strategies";
 
-export function pageStrategies() {
+export function pageStrategies(onglet) {
+  if (A.etat.strategies) return pageBibliotheque(onglet);
   return `${bandeau("strategies", "Stratégies", "Une stratégie est la règle qui dit au bot quand entrer. Voici celles que le robot connaît.")}
-    <div class="galerie">${Object.keys(STRATEGIES).map(k => `<a class="feuille modele" href="#/strategie/${k}">${plan(completer({setup: k}), {largeur: 380, hauteur: 180, detail: "carte"})}<div class="dedans"><h2>${txt(libelle("setup", k))}</h2><p>${txt(STRATEGIES[k].court)}</p><p class="petit doux"><b>Elle gagne en général :</b> ${txt(STRATEGIES[k].gagne[0].toLowerCase() + STRATEGIES[k].gagne.slice(1))}</p></div></a>`).join("")}</div>
-    <section class="decrites"><div class="tete"><div><h2>Votre façon de faire</h2><p class="doux">Si votre règle n'est pas dans la liste, décrivez-la avec vos mots. Une fois programmée dans le robot, elle devient un choix pour tous les bots.</p></div><a class="b" href="#/setup/nouveau">${icone("stylo")}Décrire une stratégie</a></div>
-      ${A.etat.idees.length ? `<div class="feuille lignes">${A.etat.idees.map(i => `<a href="#/setup/${i.id}"><b>${esc(i.nom)}</b><span class="petit doux">${esc(i.auteur)}, ${jour(i.cree)}</span><span class="etat ${i.etat}">${ETATS_IDEE[i.etat]}</span></a>`).join("")}</div>` : ""}</section>`;
+    <div class="galerie">${A.champs.setup.v.map(([k]) => `<a class="feuille modele" href="#/strategie/${k}">${plan(completer({setup: k}), {largeur: 380, hauteur: 180, detail: "carte"})}<div class="dedans"><h2>${txt(libelle("setup", k))}</h2><p>${txt(STRATEGIES[k].court)}</p><p class="petit doux"><b>Elle gagne en général :</b> ${txt(STRATEGIES[k].gagne[0].toLowerCase() + STRATEGIES[k].gagne.slice(1))}</p></div></a>`).join("")}</div>${idees()}`;
 }
 
 /* Page d'une stratégie. choix : sens du schéma, et rebond ou cassure pour les niveaux */
@@ -111,26 +119,27 @@ const choix = {sens: 1, srMode: "rebond"};
 export const choisirSchema = (k, v) => { choix[k] = k === "sens" ? +v : v; };
 
 export function pageStrategie(k) {
+  if (!A.champs.setup.v.some(x => x[0] === k)) return pageStrategies("pretes");
   const s = STRATEGIES[k], p = completer({setup: k, ...(k === "niveaux" ? {srMode: choix.srMode} : {}), ...(k === "perso" ? {pCroise: true, pRsi: true, pMacd: true} : {}), filtreRsi: false, filtreVolume: false});
-  if (!s) return pageStrategies();
   const sens = ventes(p) ? choix.sens : 1, bouton = (nom, v, t, oui) => `<label><input type="radio" name="s-${nom}" data-schema="${nom}" value="${v}" ${oui ? "checked" : ""}><span>${t}</span></label>`;
-  const n = A.etat.bots.filter(b => b.params.setup === k).length;
-  return `<a class="retour" href="#/strategies">${icone("retour")}Stratégies</a><div class="tete"><div><h1>${txt(libelle("setup", k))}</h1><p class="doux">${txt(s.court)}</p></div><button class="b p" data-a="creerstrategie" data-id="${k}">${icone("plus")}Créer un bot avec</button></div>
+  const n = A.etat.bots.filter(b => b.params.setup === k).length, [lien, nom] = PRETES(), blocs = k === "etapes" && A.etat.strategies;
+  return `<a class="retour" href="${lien}">${icone("retour")}${nom}</a><div class="tete"><div><h1>${txt(libelle("setup", k))}</h1><p class="doux">${txt(s.court)}</p></div><div class="rang">${A.etat.strategies && !blocs ? `<button class="b" data-a="maversion" data-id="${k}">En faire ma version</button>` : ""}<button class="b p" data-a="creerstrategie" data-id="${k}">${icone("plus")}${blocs ? "Créer ma stratégie" : "Créer un bot"}</button></div></div>
     <div class="strategie-page"><figure class="feuille"><div class="rang">${k === "niveaux" ? `<div class="seg petit" role="group" aria-label="Façon de jouer le niveau">${bouton("srMode", "rebond", "Rebond", choix.srMode === "rebond")}${bouton("srMode", "cassure", "Cassure", choix.srMode === "cassure")}</div>` : ""}${ventes(p) ? `<div class="seg petit" role="group" aria-label="Sens du trade">${bouton("sens", 1, "Achat", sens > 0)}${bouton("sens", -1, "Vente", sens < 0)}</div>` : ""}<span class="petit doux pousse">Prix inventés</span></div>
         ${plan(p, {largeur: 640, hauteur: hauteurPlan(p, 400), sens})}</figure>
       <div class="pile-large"><section><h2>L'idée</h2><p>${riche(s.idee)}</p></section>
         <section><h2>La règle, dans l'ordre</h2><ol class="numeros">${etapesDe(p).map(x => `<li>${riche(x)}</li>`).join("")}</ol>${ventes(p) ? `<p class="petit doux">Décrite pour un achat. Pour une vente, le bot fait l'inverse.</p>` : ""}</section>
         <dl class="pour-contre"><div><dt>Elle gagne en général</dt><dd>${txt(s.gagne)}</dd></div><div><dt>Elle perd en général</dt><dd>${riche(s.perd)}</dd></div></dl></div></div>
     <section class="cles"><h2>Les réglages qui comptent le plus</h2><div class="fiches">${s.cles.filter(c => A.champs[c]).map(c => { const a = aide(c, p); return `<div class="feuille dedans"><h3>${txt(A.champs[c].l)}</h3><p>${riche(a.quoi)}</p>${a.lignes.slice(0, 2).map(([t, x]) => `<p class="petit"><b>${txt(t)} :</b> ${riche(x[0].toLowerCase() + x.slice(1))}</p>`).join("")}</div>`; }).join("")}</div></section>
-    <p>${n ? `${pluriel(n, "bot")} ${n > 1 ? "utilisent" : "utilise"} cette stratégie. ` : ""}<a href="#/setup/nouveau/${k}">Proposer une correction de cette règle</a></p>`;
+    ${parEtapes(p) ? catalogue(p, sens) : ""}
+    <p class="fin-strategie">${n ? `${pluriel(n, "bot")} ${n > 1 ? "utilisent" : "utilise"} cette stratégie. ` : ""}${parEtapes(p) ? `Il manque un bloc pour votre règle ? <a href="#/setup/nouveau">Décrivez-la avec vos mots</a>` : `<a href="#/setup/nouveau/${k}">Proposer une correction de cette règle</a>`}</p>`;
 }
 
 /* Formulaire : décrire sa propre stratégie */
 export function pageSetup(id, base) {
   const neuf = id === "nouveau", i = neuf ? {id: "", nom: base ? libelle("setup", base) + ", ma version" : "", auteur: A.etat.nom, etat: "brouillon", reponses: base && A.def.regles[base] ? {idee: "Corriger la règle actuelle : " + A.def.regles[base]} : {}} : A.etat.idees.find(x => x.id === id);
-  if (!i) return pageStrategies();
+  if (!i) return pageStrategies("creer");
   const a = aMoi(i), admin = A.etat.admin && i.id;
-  return `<a class="retour" href="#/strategies">${icone("retour")}Stratégies</a>
+  return `<a class="retour" href="${LIEN_IDEES()}">${icone("retour")}${A.etat.strategies ? "Créer une stratégie" : "Stratégies"}</a>
   <form class="decrire" data-f="idee" data-id="${i.id}" novalidate><fieldset ${a ? "" : "disabled"}><h1>${i.id ? esc(i.nom) : "Décrire une stratégie"}</h1>
     <p class="intro">Écrivez avec vos mots, comme pour l'expliquer à quelqu'un qui ne connaît pas votre façon de faire. Si une règle peut se comprendre de deux façons, le robot risque de choisir la mauvaise.</p>
     <div class="feuille dedans"><div class="question-idee"><div class="f"><label for="q-nom">Nom de la stratégie</label><input id="q-nom" name="nom" value="${esc(i.nom)}" maxlength="50" required></div><div class="exemple"><b>Exemple</b><p>${txt(EXEMPLE.nom)}</p></div></div>
@@ -150,7 +159,7 @@ export async function images(id) {
 
 const mot = id => { const [terme, definition] = LEXIQUE[id]; return [terme, selon(definition)]; };
 const lexiqueUtile = () => Object.keys(LEXIQUE).filter(k => !SEULEMENT[kraken() ? "mt5" : "kraken"].includes(k)).map(k => [k, mot(k)]).sort((a, b) => a[1][0].localeCompare(b[1][0], "fr"));
-const PARCOURS = {mt5: [["Choisissez une stratégie", "La règle qui dit quand entrer."], ["Réglez le bot", "Sortie, risque, protections, horaires."], ["Testez-le sur le passé", "Des années de prix rejouées en quelques instants."], ["Vérifiez et comparez", "Une période jamais vue, puis d'autres valeurs."]],
+const PARCOURS = {mt5: [["Choisissez une stratégie", "Une stratégie prête, la vôtre, ou un plan importé."], ["Réglez le bot", "Sortie, risque, protections, horaires."], ["Testez-le sur le passé", "Des années de prix rejouées en quelques instants."], ["Vérifiez et comparez", "Une période jamais vue, puis d'autres valeurs."]],
   kraken: [["Créez un bot", "Quatre questions, déjà remplies."], ["Lisez son test", "Des années de prix passés, et quatre repères."], ["Laissez-le en simulation", "30 trades, ou trois mois, avec de l'argent fictif."], ["Décidez", "L'argent réel vient en dernier, si vous le voulez."]]};
 
 /* Une page ou un bloc du guide peut ne concerner qu'une version : pour: "mt5" ou "kraken" */
@@ -168,7 +177,8 @@ const paragraphes = p => [].concat(selon(p) || []).map(x => `<p>${riche(x)}</p>`
 function bloc(b) {
   return `<section>${b.t ? `<h3>${txt(b.t)}</h3>` : ""}${paragraphes(b.p)}
     ${b.figure ? `<figure class="feuille">${b.figure === "plan" ? schemaCommente() : FIGURES[b.figure]()}</figure>` : ""}
-    ${b.liste ? `<dl class="feuille definitions">${b.liste.map(([t, x]) => `<div><dt>${riche(selon(t))}</dt><dd>${riche(selon(x))}</dd></div>`).join("")}</dl>` : ""}
+    ${b.liste ? `<dl class="feuille definitions">${b.liste.filter(([t]) => selon(t)).map(([t, x]) => `<div><dt>${riche(selon(t))}</dt><dd>${riche(selon(x))}</dd></div>`).join("")}</dl>` : ""}
+    ${b.numeros ? `<ol class="numeros grands">${b.numeros.map(([t, x]) => `<li><b>${txt(t)}</b> ${riche(x)}</li>`).join("")}</ol>` : ""}
     ${b.parcours ? `<ol class="parcours">${selon(PARCOURS).map(([t, x], i) => `<li><span class="num">${i + 1}</span><b>${t}</b><p>${x}</p></li>`).join("")}</ol>` : ""}
     ${b.etapes ? `<ol class="numeros grands">${A.def.sections.map(s => `<li><b>${txt(ETAPES[s.id].question)}</b> ${riche(selon(ETAPES[s.id].intro))}</li>`).join("")}</ol>` : ""}
     ${b.niveaux ? tableauNiveaux(selon(b.niveaux)) : ""}

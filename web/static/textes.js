@@ -9,16 +9,19 @@ import {kraken} from "./donnees.js";
 /* Choisit la version du texte qui convient, MT5 ou Kraken */
 export const selon = x => x && typeof x === "object" && !Array.isArray(x) && ("mt5" in x || "kraken" in x) ? (kraken() ? x.kraken : x.mt5) : x;
 
-/* ---------------- Les étapes de la création d'un bot ---------------- */
+/* ---------------- Les étapes de la création d'un bot ----------------
+   seule : la même étape, pour une stratégie gardée à part, sans bot autour */
 
 export const ETAPES = {
   marche: {
     question: "Sur quel marché le bot travaille-t-il ?",
     intro: "Commencez par le terrain : ce que le bot échange, et à quel rythme il regarde les prix.",
+    seule: {question: "Quelles bougies lit-elle, et dans quel sens ?", intro: "Le bot décide à la clôture d'une [[bougie|bougie]] : plus elle est courte, plus il prend de trades. Le marché, lui, se choisit avec le bot."},
   },
   entree: {
     question: "Quand le bot entre-t-il ?",
     intro: "Une stratégie est une règle précise qui dit quand entrer. Choisissez-en une : le schéma montre ce que le bot attend, étape par étape.",
+    introBlocs: "Construisez votre règle bloc par bloc. Elle s'écrit en français à mesure que vous avancez, et le bot la suivra à la lettre, à la clôture de chaque bougie.",
   },
   sortie: {
     question: "Quand sort-il ?",
@@ -38,7 +41,7 @@ export const ETAPES = {
   },
   horaires: {
     question: "À quelles heures peut-il entrer ?",
-    intro: {mt5: "Le marché n'a pas le même visage la nuit et pendant l'ouverture de Londres ou de New York. Vous pouvez limiter le bot aux heures les plus actives.",
+    intro: {mt5: "Le marché n'a pas le même visage la nuit et pendant l'ouverture de Londres ou de New York. Vous pouvez limiter le bot aux heures les plus actives, et l'écarter des grandes annonces.",
             kraken: "Les cryptomonnaies s'échangent jour et nuit, tous les jours. Vous pouvez limiter le bot à certaines heures, mais rien n'y oblige."},
   },
   bilan: {
@@ -51,15 +54,20 @@ export const ETAPES = {
 export const GROUPES = {
   entree: [
     ["Règle d'entrée", ["fvgTaille", "fvgEntree", "zoneImpulsion", "validite", "rsiPeriode", "rsiBas", "rsiHaut", "srMode", "srPivot", "srProfondeur", "srTolerance"]],
-    ["Vos conditions", ["pCroise", "pTouche", "pRsi", "pRsiSeuil", "pRsiP", "pMacd", "pMacdR", "pMacdL", "pMacdS", "pBande", "pBandeMode", "pBandeP", "pBandeE", "pCassure", "pCassureN", "pBougie", "pFigure", "pDelai", "pRetrait"]],
+    ["Vos conditions", ["pCroise", "pTouche", "pRsi", "pRsiSeuil", "pRsiP", "pMacd", "pMacdR", "pMacdL", "pMacdS", "pBande", "pBandeMode", "pBandeP", "pBandeE", "pCassure", "pCassureN", "pBougie", "pFigure", "pDelai"]],
     ["Tendance", ["filtreTendance", "emaRapide", "emaLente", "pente", "tendanceSup"]],
     ["Filtres", ["filtreRsi", "frsiPeriode", "frsiMin", "frsiMax", "filtreVolume", "volumeMin"]],
-    ["Ordre en attente", ["expiration"]],
+    ["Ordre en attente", ["pRetrait", "expiration"]],
   ],
   sortie: [
     ["Stop et objectif", ["stopUnite", "stopMin", "stopMax", "ratio", "barresBas", "marge"]],
     ["Protéger un trade gagnant", ["neutre", "neutreR", "suiveur", "suiveurA", "partiel", "partielP", "partielR"]],
     ["Sortir plus tôt", ["duree", "dureeH", "inverse"]],
+  ],
+  horaires: [
+    ["Heures d'entrée", ["horaire", "hDebut", "hFin"]],
+    ["Fin de semaine", ["vendredi", "vendrediH"]],
+    ["News économiques", ["news", "newsPays", "newsImportance", "newsDebut1", "newsFin1", "newsDebut2", "newsFin2", "newsDecalage"]],
   ],
 };
 
@@ -115,6 +123,14 @@ export const STRATEGIES = {
     gagne: "Cela dépend des conditions choisies. Deux ou trois, de nature différente, suffisent souvent.",
     perd: "Quand on empile les conditions jusqu'à ne garder que les bons trades du passé : c'est le [[surajustement|surajustement]].",
     cles: ["pCroise", "pRsi", "pDelai", "ratio"],
+  },
+  etapes: {
+    court: "Construire votre propre règle, bloc par bloc, sur une ou plusieurs durées de bougie.",
+    idee: "Vous dites au bot quand chercher un trade, à quel endroit, et ce qui doit se passer pour qu'il entre. Chaque bloc s'écrit en français. Le bot suit la règle à la lettre, à la clôture de chaque bougie.",
+    etapes: ["Le **contexte** : ce qui doit être vrai pour chercher un trade, par exemple une tendance lue en bougies de 4 heures.", "La **zone** : l'endroit où le prix doit revenir, comme un support déjà retesté.", "Le **déclencheur** : ce qui doit se passer, dans l'ordre. Le bot entre à la dernière étape.", "Le **stop** et l'**objectif** se placent sur les niveaux de votre choix : une mèche, un support, une liquidité."],
+    gagne: "Cela dépend de votre règle. Une règle simple, qui se comprend d'une lecture, tient mieux dans le temps.",
+    perd: "Quand on empile les blocs jusqu'à ne garder que les bons trades du passé : c'est le [[surajustement|surajustement]].",
+    cles: ["ratio", "stopMin", "stopMax", "maxJour"],
   },
 };
 export const etapesDe = p => p.setup === "niveaux" && p.srMode === "cassure" ? STRATEGIES.niveaux.etapesCassure : STRATEGIES[p.setup].etapes;
@@ -198,7 +214,7 @@ const AIDE = {
   partielR: {quoi: "Gain à atteindre avant cette première vente, compté en fois le risque.", courant: [1, 1.5], curseur: [.5, 4, .1]},
   duree: {quoi: "Ferme au prix du marché un trade qui n'a touché ni le stop ni l'objectif après ce délai."},
   dureeH: {quoi: "Durée maximale d'un trade, en heures.", lignes: [[EX, "72 heures font trois jours."]], courant: [24, 72, 168], curseur: [4, 240, 4]},
-  inverse: {quoi: "Ferme le trade quand les deux moyennes indiquent la tendance contraire, sans attendre le stop."},
+  inverse: {quoi: p => p.setup === "etapes" ? "Ferme le trade quand le contexte devient vrai dans l'autre sens, sans attendre le stop. Sans bloc de contexte, ce réglage ne fait rien." : "Ferme le trade quand les deux moyennes indiquent la tendance contraire, sans attendre le stop."},
 
   risque: {quoi: "Part du solde perdue si le stop est touché. Le bot en déduit la taille de la position : plus le stop est loin, plus la position est petite.", lignes: [[PLUS, "Gains et pertes grossissent ensemble. Une série de pertes tout à fait normale peut alors coûter une grande part du compte."], [MOINS, "Le compte bouge doucement et supporte de longues séries de pertes."], [EX, {mt5: "0,5 % de 10 000 € : 50 € de perte prévue par trade.", kraken: "1 % de 500 € : 5 € de perte prévue par trade, frais compris."}]], courant: [.25, .5, 1, 2], curseur: [.1, 5, .05]},
   maxJour: {quoi: "Nombre d'ordres que le bot peut placer dans une journée. Un ordre annulé compte aussi. Dans tous les cas, il n'a jamais plus d'une position ouverte.", courant: [1, 2, 5], curseur: [1, 10, 1]},
@@ -211,6 +227,8 @@ const AIDE = {
 
   pjour: {quoi: {mt5: "Si la journée perd plus que ce seuil, le bot annule son ordre en attente et n'entre plus jusqu'au lendemain. Un trade déjà ouvert garde son stop et son objectif.", kraken: "Si les trades fermés dans la journée perdent plus que ce seuil, le bot n'entre plus jusqu'au lendemain."}},
   pjourV: {quoi: {mt5: "Perte mesurée depuis le début de la journée, trade ouvert compris.", kraken: "Perte mesurée depuis le début de la journée, sur les trades fermés."}, courant: [1, 2, 3, 5], curseur: [.5, 10, .5]},
+  psemaine: {quoi: "Si la semaine perd plus que ce seuil, le bot annule son ordre en attente et n'entre plus jusqu'au lundi suivant. Un trade déjà ouvert garde son stop et son objectif."},
+  psemaineV: {quoi: "Perte mesurée depuis le début de la semaine, trade ouvert compris.", courant: [2, 3, 4, 6], curseur: [1, 15, .5]},
   pbaisse: {quoi: "Si le capital recule de ce pourcentage depuis son plus haut, le bot n'entre plus jusqu'à la fin du test.", lignes: [[BON, "Un test arrêté de cette façon est signalé dans son résultat. Sans cette limite, la perte aurait pu continuer."]]},
   pbaisseV: {quoi: "Recul maximal accepté depuis le plus haut du capital.", courant: [10, 15, 20], curseur: [5, 40, 1]},
   pserie: {quoi: "Après plusieurs pertes d'affilée, le bot se met en pause. Cela évite d'insister quand le marché ne lui convient pas."},
@@ -224,13 +242,19 @@ const AIDE = {
   hFin: {quoi: "Le bot n'entre plus à partir de cette heure.", curseur: [1, 24, 1]},
   vendredi: {quoi: "Le marché ferme du vendredi soir au dimanche soir. À la réouverture, le prix peut sauter bien au-delà du stop. Cochée, cette case ferme tout avant."},
   vendrediH: {quoi: "Heure du serveur à laquelle le bot ferme tout le vendredi, et n'entre plus.", courant: [20, 21, 22]},
+  news: {quoi: "Une annonce importante, comme l'emploi américain ou une décision de banque centrale, peut faire bondir le prix en une seconde. Les jours où il y en a, le bot n'entre pas dans les plages choisies.", lignes: [["Un trade déjà ouvert", "Il continue, avec son stop et son objectif."], ["Un ordre qui attend", "Il est annulé au début de la plage."], [BON, "Les dates viennent du calendrier économique de MetaTrader. Un jour sans annonce, le bot travaille normalement."]]},
+  newsPays: {quoi: "Les annonces des États-Unis sont celles qui font le plus bouger l'or et l'EURUSD.", lignes: [["Toutes les grandes économies", "États-Unis, zone euro, Royaume-Uni, Japon, Chine, Suisse, Canada et Australie."]]},
+  newsImportance: {quoi: "MetaTrader classe chaque annonce selon son effet habituel sur les prix.", lignes: [["Importantes seulement", "Quelques jours par mois et par pays."], ["Importantes et moyennes", "Presque tous les jours : le bot entrera beaucoup moins."]]},
+  newsDebut1: {quoi: "Début de la première plage sans entrée, à l'heure de Paris. Beaucoup de chiffres américains sortent à 14 h 30 ou à 16 h."},
+  newsDebut2: {quoi: "Début de la seconde plage, à l'heure de Paris. Les décisions de la banque centrale américaine tombent à 20 h."},
+  newsDecalage: {quoi: "Le robot vit à l'heure du courtier. Il s'en sert pour convertir vos plages, écrites à l'heure de Paris.", lignes: [["Où la lire ?", "Comparez l'heure de la fenêtre Observation du marché de MetaTrader avec celle de votre montre."], [EX, "1 : quand il est 14 h 30 à Paris, MetaTrader affiche 15 h 30."]]},
 };
 /* Une aide, avec ses textes choisis pour MT5 ou pour Kraken et ses valeurs adaptées aux réglages du bot */
 export function aide(k, p) {
   const a = AIDE[k];
   if (!a) return null;
   const v = x => selon(typeof x === "function" ? x(p) : x);
-  return {quoi: selon(a.quoi), lignes: (selon(a.lignes) || []).map(([t, x]) => [t, selon(x)]), courant: v(a.courant), curseur: v(a.curseur)};
+  return {quoi: v(a.quoi), lignes: (selon(a.lignes) || []).map(([t, x]) => [t, selon(x)]), courant: v(a.courant), curseur: v(a.curseur)};
 }
 
 /* ---------------- Décrire sa stratégie : un exemple de réponse par question ---------------- */

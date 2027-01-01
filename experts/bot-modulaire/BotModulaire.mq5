@@ -9,7 +9,7 @@
 //| démo, c'est CairnDirect.                                          |
 //+------------------------------------------------------------------+
 #property copyright "Projet mt5-backtest-server"
-#property version   "1.50"
+#property version   "2.00"
 #property description "Robot modulaire de backtest, réglé par la page web"
 
 #include "Bot.mqh"
@@ -93,6 +93,7 @@ input int             InpEntreesMaxJour   = 2;             // Entrées par jour 
 
 input group "Protections"
 input double          InpPerteJourPct     = 0;             // Perte maximale par jour en % (0 = non)
+input double          InpPerteSemainePct  = 0;             // Perte maximale par semaine en % (0 = non)
 input double          InpBaisseMaxPct     = 0;             // Arrêt après une baisse de X % (0 = non)
 input int             InpPertesSuite      = 0;             // Pause après N pertes de suite (0 = non)
 input int             InpPauseHeures      = 24;            // Durée de cette pause (heures)
@@ -103,6 +104,16 @@ input int             InpHeureDebut       = 0;             // Première heure au
 input int             InpHeureFin         = 24;            // Heure de fin (24 = minuit)
 input bool            InpVendredi         = false;         // Tout fermer le vendredi soir
 input int             InpVendrediHeure    = 21;            // Heure de fermeture du vendredi
+
+input group "News (heures de Paris, en minutes depuis minuit)"
+input bool            InpNews             = false;         // Pas de nouveau trade dans ces plages, les jours d'annonces
+input int             InpNewsPays         = 0;             // 0 = États-Unis, 1 = et zone euro, 2 = et autres
+input int             InpNewsImportance   = 3;             // 3 = importantes seulement, 2 = moyennes aussi
+input int             InpNewsDebut1       = 870;           // Première plage : début (870 = 14 h 30)
+input int             InpNewsFin1         = 960;           // Première plage : fin (960 = 16 h)
+input int             InpNewsDebut2       = 1170;          // Seconde plage : début (1170 = 19 h 30)
+input int             InpNewsFin2         = 1320;          // Seconde plage : fin (1320 = 22 h)
+input int             InpNewsDecalage     = 1;             // Heure du courtier moins heure de Paris
 
 Bot g_bot;
 
@@ -179,6 +190,7 @@ int OnInit()
    PRENDRE(InpPlafondCapital);
    PRENDRE(InpEntreesMaxJour);
    PRENDRE(InpPerteJourPct);
+   PRENDRE(InpPerteSemainePct);
    PRENDRE(InpBaisseMaxPct);
    PRENDRE(InpPertesSuite);
    PRENDRE(InpPauseHeures);
@@ -187,8 +199,21 @@ int OnInit()
    PRENDRE(InpHeureFin);
    PRENDRE(InpVendredi);
    PRENDRE(InpVendrediHeure);
+   PRENDRE(InpNews);
+   PRENDRE(InpNewsPays);
+   PRENDRE(InpNewsImportance);
+   PRENDRE(InpNewsDebut1);
+   PRENDRE(InpNewsFin1);
+   PRENDRE(InpNewsDebut2);
+   PRENDRE(InpNewsFin2);
+   PRENDRE(InpNewsDecalage);
 
-   string refus = g_bot.Preparer(InpTestId, reglages, _Symbol, _Period, MAGIQUE_TEST, false);
+   // La page a déposé la stratégie par étapes et le calendrier des news dans le dossier commun de MetaTrader
+   string recette = InpSetup == SETUP_ETAPES ? LireTexte("mt5web\\" + InpTestId + "-strategie.csv", true) : "";
+   if(InpNews && !g_calendrier.Charger("mt5web\\news.csv", true))
+      Print("Pas de calendrier des news : les plages interdites s'appliquent tous les jours");
+
+   string refus = g_bot.Preparer(InpTestId, reglages, _Symbol, _Period, MAGIQUE_TEST, false, recette);
    if(refus != "")
    {
       Print(refus + " : test refusé");
@@ -213,19 +238,21 @@ void EcrireChiffre(const int f, const string nom, const double valeur)
    FileWriteString(f, "S;" + nom + ";" + DoubleToString(valeur, 4) + "\n");
 }
 
-// Écrit les bougies marquées dans garde[], avec les deux moyennes
+// Écrit les bougies marquées dans garde[], avec les deux moyennes (vides si la stratégie n'en a pas)
 void EcrireBougies(const int f, const bool &garde[], const int nombre)
 {
    int chiffres = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS), ecrites = 0;
    for(int i = nombre - 1; i >= 0 && ecrites < MAX_BOUGIES; i--)
    {
-      double rapide, lente;
-      if(!garde[i] || !g_bot.Lire(g_bot.m_hRapide, i, rapide) || !g_bot.Lire(g_bot.m_hLente, i, lente))
+      if(!garde[i])
+         continue;
+      string rapide = g_bot.Moyenne(0, i, chiffres), lente = g_bot.Moyenne(1, i, chiffres);
+      if(InpSetup != SETUP_ETAPES && (rapide == "" || lente == ""))
          continue;
       FileWriteString(f, "B;" + IntegerToString((long)iTime(_Symbol, _Period, i)) + ";"
          + DoubleToString(g_bot.Ouvre(i), chiffres) + ";" + DoubleToString(g_bot.Haut(i), chiffres) + ";"
          + DoubleToString(g_bot.Bas(i), chiffres) + ";" + DoubleToString(g_bot.Cloture(i), chiffres) + ";"
-         + DoubleToString(rapide, chiffres) + ";" + DoubleToString(lente, chiffres) + "\n");
+         + rapide + ";" + lente + "\n");
       ecrites++;
    }
 }
@@ -247,11 +274,23 @@ double OnTester()
    EcrireChiffre(f, "baisse_solde_pct",  TesterStatistics(STAT_BALANCE_DDREL_PERCENT));
    EcrireChiffre(f, "baisse_capital_pct",TesterStatistics(STAT_EQUITY_DDREL_PERCENT));
    EcrireChiffre(f, "sharpe",            TesterStatistics(STAT_SHARPE_RATIO));
+   EcrireChiffre(f, "recuperation",      TesterStatistics(STAT_RECOVERY_FACTOR));
+   // Lignes du rapport de MetaTrader que la page ne peut pas recalculer : elles suivent le solde et le capital à chaque prix
+   EcrireChiffre(f, "solde_bas",         TesterStatistics(STAT_BALANCEMIN));
+   EcrireChiffre(f, "solde_recul",       TesterStatistics(STAT_BALANCE_DD));
+   EcrireChiffre(f, "solde_recul_pct",   TesterStatistics(STAT_BALANCEDD_PERCENT));
+   EcrireChiffre(f, "solde_relatif",     TesterStatistics(STAT_BALANCE_DD_RELATIVE));
+   EcrireChiffre(f, "capital_bas",       TesterStatistics(STAT_EQUITYMIN));
+   EcrireChiffre(f, "capital_recul",     TesterStatistics(STAT_EQUITY_DD));
+   EcrireChiffre(f, "capital_recul_pct", TesterStatistics(STAT_EQUITYDD_PERCENT));
+   EcrireChiffre(f, "capital_relatif",   TesterStatistics(STAT_EQUITY_DD_RELATIVE));
+   EcrireChiffre(f, "marge_min",         TesterStatistics(STAT_MIN_MARGINLEVEL));
    EcrireChiffre(f, "signaux",           g_bot.m_nSignaux);
    EcrireChiffre(f, "lot_trop_petit",    g_bot.m_nLotTropPetit);
    EcrireChiffre(f, "stop_trop_large",   g_bot.m_nStopTropLarge);
    EcrireChiffre(f, "protection",        g_bot.m_nProtection);
    EcrireChiffre(f, "arret_definitif",   g_bot.m_arretDefinitif ? 1 : 0);
+   EcrireChiffre(f, "news",              !InpNews ? 0 : g_calendrier.m_n > 0 ? 1 : 2);   // 2 = demandées, mais pas de calendrier
    EcrireChiffre(f, "erreurs",           g_bot.m_nErreurs);
 
    // Bougies à garder : celles qui entourent chaque trade

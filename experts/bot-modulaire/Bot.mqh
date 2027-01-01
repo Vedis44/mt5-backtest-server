@@ -15,6 +15,8 @@
 //| Le setup 0 reprend les règles de TendanceRepliEMA. Les setups 1 à 4|
 //| sont des choix par défaut. Le setup 5 assemble des conditions      |
 //| choisies dans la page : voir docs/strategies/bot-modulaire.md.     |
+//| Le setup 6 suit une stratégie construite bloc par bloc, avec ses   |
+//| étapes : elle est lue et calculée dans Strategie.mqh.             |
 //| Une seule position à la fois.                                     |
 //|                                                                  |
 //| Dans ce fichier, « r. » désigne les réglages et « m_ » ce que le   |
@@ -22,6 +24,8 @@
 //+------------------------------------------------------------------+
 #include <Trade\Trade.mqh>
 #include "Reglages.mqh"
+#include "Strategie.mqh"
+#include "News.mqh"
 
 #define MAX_REJEU     150000  // bougies notées au plus dans le journal
 #define MAX_DETAIL    200000  // petites bougies notées au plus pendant les ordres et les trades d'un test
@@ -46,7 +50,9 @@ enum ENUM_SITUATION     // ce que fait le bot à la fermeture d'une bougie (jour
    // 13 : réservé à Cairn Kraken
    SIT_ETEINT     = 14,  // bougie fermée pendant que MetaTrader était arrêté
    SIT_DEMANDE    = 15,  // en pause ou à l'arrêt, à votre demande
-   SIT_TARD       = 16   // mis en marche en cours de bougie : il attend la prochaine fermeture
+   SIT_TARD       = 16,  // mis en marche en cours de bougie : il attend la prochaine fermeture
+   SIT_SEMAINE    = 17,  // perte de la semaine atteinte
+   SIT_NEWS       = 18   // plage interdite, un jour d'annonces économiques
 };
 enum ENUM_CONSIGNE { CONSIGNE_MARCHE = 0, CONSIGNE_PAUSE = 1, CONSIGNE_FERMER = 2 };   // ce que la page demande au bot
 
@@ -63,9 +69,10 @@ struct Signal
 //| Fichiers texte de MQL5\Files                                      |
 //+------------------------------------------------------------------+
 // Contenu d'un fichier, vide s'il n'existe pas. Les lignes finissent toutes par « \n ».
-string LireTexte(const string nom)
+// commun = true : dans le dossier partagé par tous les MetaTrader de la machine.
+string LireTexte(const string nom, const bool commun = false)
 {
-   int f = FileOpen(nom, FILE_READ | FILE_TXT | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   int f = FileOpen(nom, FILE_READ | FILE_TXT | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE | (commun ? FILE_COMMON : 0));
    if(f == INVALID_HANDLE)
       return "";
    string texte = "";
@@ -103,6 +110,9 @@ public:
    string   m_refus;                     // pourquoi il ne peut pas tourner, vide si tout va bien
    string   m_commentaire;               // écrit sur ses ordres
 
+   Strategie m_strategie;                // setup 6 : les blocs assemblés dans la page
+   Piste    m_pistes[2];                 // où elle en est, pour un achat puis pour une vente (journal)
+
    CTrade   m_trade;
    int      m_hRapide, m_hLente, m_hAtr, m_hRsi, m_hSup, m_hFiltreRsi;           // indicateurs
    int      m_hPersoRsi, m_hMacd, m_hMacdSignal, m_hBandes;
@@ -113,6 +123,10 @@ public:
    double   m_soldeDebutJour;
    double   m_plusHaut;                  // plus haut du capital, pour la baisse maximale
    bool     m_jourBloque;                // perte du jour atteinte
+   int      m_semaineCourante;           // numéro de la semaine, du lundi au dimanche
+   double   m_soldeDebutSemaine;
+   bool     m_semaineBloquee;            // perte de la semaine atteinte
+   int      m_newsNotee;                 // dernière plage de news notée dans le journal
    bool     m_arretDefinitif;            // baisse maximale atteinte
    datetime m_pauseJusqua;
    int      m_pertesDeSuite;
@@ -139,6 +153,7 @@ public:
    string   m_raisonSortie;              // pourquoi le robot ferme lui-même
    //--- En direct seulement
    int      m_consigne, m_consigneNotee; // ce que la page demande (ENUM_CONSIGNE)
+   long     m_positionAFermer, m_positionAProteger;   // le trade qu'elle demande de fermer, ou de protéger (0 = aucun)
    bool     m_vu;                        // présent dans les dernières consignes
    bool     m_lance;                     // le premier passage est fait
    bool     m_tropTard;                  // mis en marche en cours de bougie
@@ -158,7 +173,12 @@ public:
       m_hRapide = m_hLente = m_hAtr = m_hRsi = m_hSup = m_hFiltreRsi = INVALID_HANDLE;
       m_hPersoRsi = m_hMacd = m_hMacdSignal = m_hBandes = m_hJournalRsi = m_journal = INVALID_HANDLE;
       m_derniereBougieAnalysee = m_derniereBougieSuivie = m_pauseJusqua = m_derniereNotee = m_derniereEcrite = m_heureTransaction = m_bougieEssais = m_ordrePose = 0;
-      m_jourCourant = -1;
+      m_jourCourant = m_semaineCourante = -1;
+      m_soldeDebutSemaine = 0;
+      m_semaineBloquee = false;
+      m_newsNotee = 0;
+      m_strategie.Effacer(m_pistes[0]);
+      m_strategie.Effacer(m_pistes[1]);
       m_entreesDuJour = m_pertesDeSuite = m_nSignaux = m_nLotTropPetit = m_nStopTropLarge = m_nProtection = m_nErreurs = 0;
       m_controlesAchat = m_controlesVente = m_nNotees = m_nDetails = m_essais = m_refusDeSuite = 0;
       m_soldeDebutJour = m_plusHaut = m_risquePrix = m_gainTrade = m_lotsOuverts = 0;
@@ -169,13 +189,16 @@ public:
       m_debutLigne = ""; m_finLigne = ""; m_raisonSortie = ""; m_memoire = "";
       m_situation = m_situationAvant = SIT_INCONNUE;
       m_consigne = m_consigneNotee = CONSIGNE_MARCHE;
+      m_positionAFermer = m_positionAProteger = 0;
    }
 
    //+------------------------------------------------------------------+
    //| Vérifie les réglages et crée les indicateurs.                     |
+   //| « recette » : les blocs d'une stratégie par étapes (setup 6).      |
    //| Renvoie une phrase si le bot ne peut pas tourner, sinon rien.      |
    //+------------------------------------------------------------------+
-   string Preparer(const string id, const Reglages &reglages, const string symbole, const ENUM_TIMEFRAMES unite, const long magique, const bool direct)
+   string Preparer(const string id, const Reglages &reglages, const string symbole, const ENUM_TIMEFRAMES unite, const long magique, const bool direct,
+                   const string recette = "")
    {
       m_id = id;
       r = reglages;
@@ -186,11 +209,11 @@ public:
       m_commentaire = direct ? "Cairn " + id : "BotModulaire";
       m_trade.SetExpertMagicNumber((ulong)m_magique);
       m_trade.SetTypeFillingBySymbol(m_symbole);
-      m_refus = Verifier();
+      m_refus = Verifier(recette);
       return m_refus;
    }
 
-   string Verifier()
+   string Verifier(const string recette)
    {
       if(r.InpEmaRapide <= 0 || r.InpEmaLente <= r.InpEmaRapide || r.InpStopMin <= 0 || r.InpStopMax < r.InpStopMin
          || r.InpRatioGainRisque <= 0 || r.InpRisquePct <= 0 || r.InpHeureDebut >= r.InpHeureFin
@@ -223,6 +246,12 @@ public:
          if(m_hPersoRsi == INVALID_HANDLE || m_hMacd == INVALID_HANDLE || m_hMacdSignal == INVALID_HANDLE || m_hBandes == INVALID_HANDLE)
             return "Impossible de créer les indicateurs de la stratégie personnelle";
       }
+      if(r.InpSetup == SETUP_ETAPES)
+      {
+         string refus = m_strategie.Lire(recette, m_symbole, m_unite);
+         if(refus != "")
+            return refus;
+      }
       m_plusHaut = AccountInfoDouble(ACCOUNT_BALANCE);
       return "";
    }
@@ -240,6 +269,7 @@ public:
       m_journal = INVALID_HANDLE;
       Rendre(m_hRapide);   Rendre(m_hLente);     Rendre(m_hAtr);  Rendre(m_hRsi);        Rendre(m_hSup);
       Rendre(m_hFiltreRsi); Rendre(m_hPersoRsi); Rendre(m_hMacdSignal); Rendre(m_hMacd); Rendre(m_hBandes);
+      m_strategie.Liberer();
    }
    void Rendre(int &poignee)
    {
@@ -547,6 +577,19 @@ public:
       return true;
    }
 
+   // 6. Stratégie par étapes : signal sur la bougie qui termine la dernière étape
+   bool SetupEtapes(const int sens, Signal &s)
+   {
+      Piste  p;
+      double atr;
+      if(!m_strategie.Actualiser() || !m_strategie.Declenche(sens, p) || !Lire(m_hAtr, 1, atr))
+         return false;
+      s.limite = r.InpPersoRetrait > 0;
+      s.entree = s.limite ? Cloture(1) - sens * r.InpPersoRetrait * atr : (sens > 0 ? Ask() : Bid());
+      s.repere = m_strategie.Repere(sens, p, s.entree);
+      return s.repere != 0;
+   }
+
    // Le setup choisi, seul, sans les filtres
    bool SignalDuSetup(const int sens, Signal &s)
    {
@@ -558,6 +601,7 @@ public:
          case SETUP_RSI:   return SetupRsi(sens, s);
          case SETUP_SR:    return SetupNiveaux(sens, s);
          case SETUP_PERSO: return SetupPerso(sens, s);
+         case SETUP_ETAPES: return SetupEtapes(sens, s);
       }
       return false;
    }
@@ -566,7 +610,7 @@ public:
    {
       if(!SensAutorise(sens) || !TendanceSuperieure(sens) || !FiltreRsi(sens) || !FiltreVolume())
          return false;
-      if(r.InpSetup != SETUP_REPLI && r.InpFiltreTendance && !Tendance(sens))
+      if(r.InpSetup != SETUP_REPLI && r.InpSetup != SETUP_ETAPES && r.InpFiltreTendance && !Tendance(sens))
          return false;
       bool trouve = SignalDuSetup(sens, s);
       s.sens = trouve ? sens : 0;
@@ -626,6 +670,8 @@ public:
          m_hJournalRsi = m_hRsi;
       else if(r.InpSetup == SETUP_PERSO && r.InpPersoRsi)
          m_hJournalRsi = m_hPersoRsi;
+      else if(r.InpSetup == SETUP_ETAPES)
+         m_hJournalRsi = m_strategie.RsiDuBot();
       else if(r.InpFiltreRsi)
          m_hJournalRsi = m_hFiltreRsi;
       string colonnes = "date,ouverture,haut,bas,cloture,rapide,lente,capital,situation,achat,vente,volume";
@@ -650,6 +696,15 @@ public:
       return DoubleToString(v, chiffres);
    }
 
+   // La moyenne rapide (rang 0) ou lente (rang 1) utilisée par ce bot, à la bougie i
+   string Moyenne(const int rang, const int i, const int chiffres)
+   {
+      if(r.InpSetup != SETUP_ETAPES)
+         return Courbe(rang == 0 ? m_hRapide : m_hLente, i, chiffres);
+      double v;
+      return m_strategie.Courbe(rang, i, v) ? DoubleToString(v, chiffres) : "";
+   }
+
    // Prix pendant une bougie, en bougies plus petites : minutes:ouverture:haut:bas:clôture|...
    string Detail(const datetime debut)
    {
@@ -672,7 +727,7 @@ public:
    {
       int chiffres = (int)SymbolInfoInteger(m_symbole, SYMBOL_DIGITS) + 1;
       m_debutLigne = "B;" + IntegerToString((long)iTime(m_symbole, m_unite, i)) + ";" + Prix(Ouvre(i)) + ";" + Prix(Haut(i)) + ";" + Prix(Bas(i)) + ";"
-                     + Prix(Cloture(i)) + ";" + Courbe(m_hRapide, i, chiffres) + ";" + Courbe(m_hLente, i, chiffres) + ";" + Nombre(AccountInfoDouble(ACCOUNT_EQUITY)) + ";";
+                     + Prix(Cloture(i)) + ";" + Moyenne(0, i, chiffres) + ";" + Moyenne(1, i, chiffres) + ";" + Nombre(AccountInfoDouble(ACCOUNT_EQUITY)) + ";";
       m_finLigne = ";" + IntegerToString(iVolume(m_symbole, m_unite, i));
       if(m_hJournalRsi != INVALID_HANDLE)
          m_finLigne += ";" + Courbe(m_hJournalRsi, i, 2);
@@ -820,7 +875,27 @@ public:
          for(int n = 0; n < NB_CONDITIONS; n++)
             if(ConditionActive(n) && ConditionVue(n, sens, 1))
                m += 64 << n;
+      if(r.InpSetup == SETUP_ETAPES)                 // un bit par bloc du contexte, un pour la zone, un par étape
+         m += 64 * m_strategie.Bits(sens, m_pistes[sens > 0 ? 0 : 1]);
       return m;
+   }
+
+   // Suit la stratégie par étapes dans un sens, et note chaque étape franchie tant que son contexte est bon
+   void SuivreEtapes(const int sens)
+   {
+      int i = sens > 0 ? 0 : 1;
+      Piste p;
+      m_strategie.Effacer(p);
+      if(SensAutorise(sens) && m_strategie.Actualiser() && m_strategie.Contexte(sens, 1))
+         m_strategie.Suite(sens, 1, p);
+      if(p.faites > 0 && (p.faites != m_pistes[i].faites || p.date != m_pistes[i].date))
+         Evenement("etape", IntegerToString(sens) + ";" + IntegerToString(p.faites) + ";" + p.bloc + ";"
+                   + (p.niveau != 0 ? Prix(p.niveau) + ";" + IntegerToString((long)p.niveauDate) : ";") + ";"
+                   + (p.zone ? Prix(p.zoneBas) + ";" + Prix(p.zoneHaut) + ";" + IntegerToString((long)p.zoneDate) : ";;") + ";"
+                   + IntegerToString((long)p.date));
+      else if(p.faites == 0 && m_pistes[i].faites > 0 && m_pistes[i].faites < m_strategie.m_nEtapes)
+         Evenement("abandon", IntegerToString(sens));
+      m_pistes[i] = p;
    }
 
    void FermerJournal()
@@ -872,11 +947,13 @@ public:
       if(OrderCalcMargin(type, m_symbole, 1.0, entree, marge1Lot) && marge1Lot > 0)
          lots = MathMin(lots, AccountInfoDouble(ACCOUNT_MARGIN_FREE) * 0.95 / marge1Lot);
 
+      double voulu = lots;
       lots = MathFloor(lots / pasLot + 0.0000001) * pasLot;   // arrondi au pas inférieur
       if(lots < lotMin)
       {
          m_nLotTropPetit++;
-         Evenement("petit", Nombre(lotMin));
+         // Le second nombre est le solde qu'il faudrait pour prendre la plus petite position avec les mêmes réglages
+         Evenement("petit", Nombre(lotMin) + ";" + Nombre(voulu > 0 ? solde * lotMin / voulu : 0));
          return 0;
       }
       return NormalizeDouble(MathMin(lots, lotMax), 2);
@@ -938,7 +1015,15 @@ public:
       int    chiffres = (int)SymbolInfoInteger(m_symbole, SYMBOL_DIGITS);
       double entree   = NormalizeDouble(s.entree, chiffres);
       double stop     = NormalizeDouble(s.entree - s.sens * distance, chiffres);
-      double objectif = NormalizeDouble(s.entree + s.sens * distance * r.InpRatioGainRisque, chiffres);
+      double objectif = s.entree + s.sens * distance * r.InpRatioGainRisque;
+      if(r.InpSetup == SETUP_ETAPES)                 // il peut viser une liquidité, à condition qu'elle rapporte au moins ce ratio
+      {
+         int rang = 0;
+         datetime date = 0;
+         objectif = m_strategie.Objectif(s.sens, s.entree, distance, r.InpRatioGainRisque, rang, date);
+         Evenement("cible", IntegerToString(s.sens) + ";" + IntegerToString(rang) + ";" + Prix(objectif) + ";" + IntegerToString((long)date));
+      }
+      objectif = NormalizeDouble(objectif, chiffres);
       double lots     = TailleEnLots(s.sens, entree, stop);
       if(lots <= 0)
          return;
@@ -1001,11 +1086,23 @@ public:
          m_jourBloque     = false;
          m_soldeDebutJour = capital;
       }
+      int semaine = (int)(((long)TimeCurrent() / 86400 + 3) / 7);   // le 1er janvier 1970 était un jeudi
+      if(semaine != m_semaineCourante)
+      {
+         m_semaineCourante   = semaine;
+         m_semaineBloquee    = false;
+         m_soldeDebutSemaine = capital;
+      }
       m_plusHaut = MathMax(m_plusHaut, capital);
       if(r.InpPerteJourPct > 0 && !m_jourBloque && capital <= m_soldeDebutJour * (1.0 - r.InpPerteJourPct / 100.0))
       {
          m_jourBloque = true;
          Evenement("protection", "jour;0");
+      }
+      if(r.InpPerteSemainePct > 0 && !m_semaineBloquee && capital <= m_soldeDebutSemaine * (1.0 - r.InpPerteSemainePct / 100.0))
+      {
+         m_semaineBloquee = true;
+         Evenement("protection", "semaine;0");
       }
       if(r.InpBaisseMaxPct > 0 && !m_arretDefinitif && capital <= m_plusHaut * (1.0 - r.InpBaisseMaxPct / 100.0))
       {
@@ -1020,6 +1117,34 @@ public:
       MqlDateTime t;
       TimeToStruct(TimeCurrent(), t);
       return t.hour < r.InpHeureDebut || t.hour >= r.InpHeureFin;
+   }
+
+   // Vrai dans une plage interdite, un jour où une annonce des pays choisis est prévue.
+   // Si le calendrier ne couvre pas ce jour, la plage s'applique : mieux vaut un trade de moins.
+   bool PlageNews()
+   {
+      if(!r.InpNews)
+         return false;
+      MqlDateTime t;
+      TimeToStruct(TimeCurrent(), t);
+      int minute = (t.hour * 60 + t.min - r.InpNewsDecalage * 60 + 2880) % 1440;       // à l'heure de Paris
+      int plage  = minute >= r.InpNewsDebut1 && minute < r.InpNewsFin1 ? 1 : minute >= r.InpNewsDebut2 && minute < r.InpNewsFin2 ? 2 : 0;
+      if(plage == 0)
+         return false;
+      string noms;
+      int jour  = t.year * 10000 + t.mon * 100 + t.day;
+      int pays  = g_calendrier.Pays(jour, noms);
+      int voulu = PAYS_USD + (r.InpNewsPays > 0 ? PAYS_EUR : 0) + (r.InpNewsPays > 1 ? PAYS_AUTRES : 0);
+      if(r.InpNewsImportance < 3)
+         voulu *= 3;                                 // et les annonces d'importance moyenne : le bit suivant de chaque groupe
+      if(pays >= 0 && (pays & voulu) == 0)
+         return false;
+      if(m_newsNotee != jour * 10 + plage)
+      {
+         m_newsNotee = jour * 10 + plage;
+         Evenement("news", IntegerToString(plage) + ";" + (pays < 0 ? "0;" : "1;") + noms);
+      }
+      return true;
    }
 
    // Vrai le vendredi soir, si le bot doit alors tout fermer
@@ -1042,10 +1167,10 @@ public:
    {
       if(m_consigne != CONSIGNE_MARCHE)
          return Refuser(SIT_DEMANDE);
-      if(m_arretDefinitif || m_jourBloque || TimeCurrent() < m_pauseJusqua)
+      if(m_arretDefinitif || m_semaineBloquee || m_jourBloque || TimeCurrent() < m_pauseJusqua)
       {
          m_nProtection++;
-         return Refuser(m_arretDefinitif ? SIT_ARRET : m_jourBloque ? SIT_JOUR : SIT_PAUSE);
+         return Refuser(m_arretDefinitif ? SIT_ARRET : m_semaineBloquee ? SIT_SEMAINE : m_jourBloque ? SIT_JOUR : SIT_PAUSE);
       }
       if(m_entreesDuJour >= r.InpEntreesMaxJour)
          return Refuser(SIT_MAXJOUR);
@@ -1120,17 +1245,27 @@ public:
       bool expire      = (TimeCurrent() - pose) > r.InpExpirationHeures * 3600;
       bool stopTouche  = achat ? Bid() <= stop : Ask() >= stop;
       bool demande     = m_consigne != CONSIGNE_MARCHE;
-      if((!expire && !stopTouche && !demande && !m_jourBloque && !m_arretDefinitif && !VendrediSoir()) || Patience())
+      bool news        = PlageNews();
+      if((!expire && !stopTouche && !demande && !news && !m_jourBloque && !m_semaineBloquee && !m_arretDefinitif && !VendrediSoir()) || Patience())
          return;
       if(m_trade.OrderDelete(ticket))
       {
          Reussite();
          m_ordreRetire   = ticket;
          m_prochainEssai = GetTickCount64() + 2000;  // le temps qu'il quitte la liste du terminal
-         Evenement("annule", demande ? "demande" : expire ? "delai" : stopTouche ? "stop" : m_arretDefinitif ? "arret" : m_jourBloque ? "jour" : "vendredi");
+         Evenement("annule", demande ? "demande" : expire ? "delai" : stopTouche ? "stop" : m_arretDefinitif ? "arret"
+                   : m_semaineBloquee ? "semaine" : m_jourBloque ? "jour" : news ? "news" : "vendredi");
       }
       else
          Echec();
+   }
+
+   // Vrai si la tendance va contre un trade ouvert. Avec une stratégie par étapes : tout son contexte est vrai dans l'autre sens.
+   bool TendanceInverse(const int sens)
+   {
+      if(r.InpSetup != SETUP_ETAPES)
+         return Tendance(-sens);
+      return m_strategie.m_nContexte > 0 && m_strategie.Actualiser() && m_strategie.Contexte(-sens, 1);
    }
 
    // Suit la position ouverte : sorties anticipées, vente partielle, déplacement du stop
@@ -1159,8 +1294,8 @@ public:
 
       // Sorties anticipées
       bool tropLong = r.InpDureeMaxHeures > 0 && TimeCurrent() - depuis >= r.InpDureeMaxHeures * 3600;
-      bool inverse  = r.InpSortieInverse && nouvelle && Tendance(-sens);
-      bool demande  = m_consigne == CONSIGNE_FERMER;
+      bool inverse  = r.InpSortieInverse && nouvelle && TendanceInverse(sens);
+      bool demande  = m_consigne == CONSIGNE_FERMER || m_positionAFermer == identifiant;
       if(tropLong || inverse || demande || VendrediSoir())
       {
          m_aFermer = true;
@@ -1206,16 +1341,26 @@ public:
 
       // Nouveau stop éventuel : seulement s'il protège mieux que l'ancien
       double nouveau = stop;
-      if(r.InpNeutreR > 0 && m_risquePrix > 0 && gain >= r.InpNeutreR * m_risquePrix && sens * (ouvert - nouveau) > 0)
-         nouveau = ouvert;
+      string raison  = "suiveur";
+      if(sens * (ouvert - nouveau) > 0)              // le stop est encore du côté de la perte
+      {
+         bool neutre = r.InpNeutreR > 0 && m_risquePrix > 0 && gain >= r.InpNeutreR * m_risquePrix;
+         if(neutre || m_positionAProteger == identifiant)
+         {
+            nouveau = ouvert;
+            raison  = neutre ? "neutre" : "demande";
+         }
+      }
       double atr;
       if(r.InpSuiveurAtr > 0 && nouvelle && Lire(m_hAtr, 1, atr))
       {
          double suiveur = prix - sens * r.InpSuiveurAtr * atr;
          if(sens * (suiveur - nouveau) > 0)
+         {
             nouveau = suiveur;
+            raison  = "suiveur";
+         }
       }
-      string raison = nouveau == ouvert ? "neutre" : "suiveur";
       nouveau = NormalizeDouble(nouveau, (int)SymbolInfoInteger(m_symbole, SYMBOL_DIGITS));
       if(sens * (nouveau - stop) > SymbolInfoDouble(m_symbole, SYMBOL_POINT) / 2 && sens * (prix - nouveau) > 0)
       {
@@ -1299,8 +1444,13 @@ public:
          Decision(SIT_HEURES);
          return;
       }
+      if(PlageNews())                                // même chose pendant une plage interdite
+      {
+         Decision(SIT_NEWS);
+         return;
+      }
       m_derniereBougieAnalysee = bougie;
-      if(Bars(m_symbole, m_unite) < r.InpEmaLente + r.InpSrProfondeur + r.InpSrPivot + 5)
+      if(r.InpSetup == SETUP_ETAPES ? !m_strategie.Actualiser() : Bars(m_symbole, m_unite) < r.InpEmaLente + r.InpSrProfondeur + r.InpSrPivot + 5)
       {
          Decision(SIT_HISTORIQUE);
          return;
@@ -1310,6 +1460,11 @@ public:
       Decision(SIT_ANALYSE);
       if(m_journal != INVALID_HANDLE)
       {
+         if(r.InpSetup == SETUP_ETAPES)
+         {
+            SuivreEtapes(1);
+            SuivreEtapes(-1);
+         }
          m_controlesAchat = Controles(1);
          m_controlesVente = Controles(-1);
       }
@@ -1361,7 +1516,8 @@ public:
       if(n > 0 && SeriesInfoInteger(m_symbole, m_unite, SERIES_SYNCHRONIZED) != 0
          && Calcule(m_hRapide, n) && Calcule(m_hLente, n) && Calcule(m_hAtr, n) && Calcule(m_hRsi, n) && Calcule(m_hFiltreRsi, n)
          && Calcule(m_hPersoRsi, n) && Calcule(m_hMacd, n) && Calcule(m_hMacdSignal, n) && Calcule(m_hBandes, n)
-         && (r.InpTendanceSup == PERIOD_CURRENT || Calcule(m_hSup, Bars(m_symbole, r.InpTendanceSup))))
+         && (r.InpTendanceSup == PERIOD_CURRENT || Calcule(m_hSup, Bars(m_symbole, r.InpTendanceSup)))
+         && (r.InpSetup != SETUP_ETAPES || m_strategie.HistoriquePret()))
       {
          m_attente = 0;
          return true;
@@ -1391,7 +1547,7 @@ public:
          m_heureTransaction = TimeCurrent();
       OuvrirJournal();
       datetime fermee = iTime(m_symbole, m_unite, 1);
-      m_tropTard = m_derniereBougieAnalysee != fermee && !HorsHoraires()
+      m_tropTard = m_derniereBougieAnalysee != fermee && !HorsHoraires() && !PlageNews()
                    && TimeCurrent() - iTime(m_symbole, m_unite, 0) > PeriodSeconds(m_unite) / 20;
       if(m_tropTard)
          m_derniereBougieAnalysee = fermee;
@@ -1418,6 +1574,9 @@ public:
       RETENIR(m_entreesDuJour)
       RETENIR(m_soldeDebutJour)
       RETENIR(m_jourBloque)
+      RETENIR(m_semaineCourante)
+      RETENIR(m_soldeDebutSemaine)
+      RETENIR(m_semaineBloquee)
       RETENIR(m_arretDefinitif)
       RETENIR(m_pauseJusqua)
       RETENIR(m_pertesDeSuite)
@@ -1465,6 +1624,9 @@ public:
          RETROUVER(double,   m_soldeDebutJour)
          RETROUVER(double,   m_plusHaut)
          RETROUVER(bool,     m_jourBloque)
+         RETROUVER(int,      m_semaineCourante)
+         RETROUVER(double,   m_soldeDebutSemaine)
+         RETROUVER(bool,     m_semaineBloquee)
          RETROUVER(bool,     m_arretDefinitif)
          RETROUVER(datetime, m_pauseJusqua)
          RETROUVER(int,      m_pertesDeSuite)
@@ -1505,7 +1667,7 @@ public:
       if(position > 0 && PositionSelectByTicket(position))
          texte += "TRADE;" + m_id + ";" + (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "1" : "-1") + ";" + Nombre(PositionGetDouble(POSITION_VOLUME))
                   + ";" + Prix(PositionGetDouble(POSITION_PRICE_OPEN)) + ";" + Prix(PositionGetDouble(POSITION_SL)) + ";" + Prix(PositionGetDouble(POSITION_TP))
-                  + ";" + Nombre(PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP)) + "\n";
+                  + ";" + Nombre(PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP)) + ";" + IntegerToString(PositionGetInteger(POSITION_IDENTIFIER)) + "\n";
       return texte;
    }
 };

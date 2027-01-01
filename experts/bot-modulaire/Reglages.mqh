@@ -18,14 +18,15 @@ enum ENUM_SETUP
    SETUP_ZONES = 2,      // Zones supply et demand
    SETUP_RSI   = 3,      // Sortie de zone extrême du RSI
    SETUP_SR    = 4,      // Supports et résistances
-   SETUP_PERSO = 5       // Stratégie personnelle : conditions au choix
+   SETUP_PERSO = 5,      // Stratégie personnelle : conditions au choix
+   SETUP_ETAPES = 6      // Stratégie construite bloc par bloc, voir Strategie.mqh
 };
 enum ENUM_SENS   { SENS_ACHATS = 0, SENS_VENTES = 1, SENS_DEUX = 2 };
 enum ENUM_UNITE  { UNITE_POURCENT = 0, UNITE_ATR = 1 };
 enum ENUM_SR     { SR_REBOND = 0, SR_CASSURE = 1 };
 enum ENUM_FIGURE { FIGURE_ENGLOBANTE = 0, FIGURE_MECHE = 1 };
 
-#define NB_REGLAGES  67    // nombre de réglages ci-dessous : la page doit les envoyer tous
+#define NB_REGLAGES  76    // nombre de réglages ci-dessous : la page doit les envoyer tous
 #define ATR_PERIODE  14    // période de l'ATR
 #define PART_CAPITAL 98.0  // part du capital utilisable sans levier, en %
 
@@ -104,6 +105,7 @@ struct Reglages
    int             InpEntreesMaxJour;    // Entrées par jour au plus
    //--- Protections
    double          InpPerteJourPct;      // Perte maximale par jour en % (0 = non)
+   double          InpPerteSemainePct;   // Perte maximale par semaine en % (0 = non)
    double          InpBaisseMaxPct;      // Arrêt après une baisse de X % (0 = non)
    int             InpPertesSuite;       // Pause après N pertes de suite (0 = non)
    int             InpPauseHeures;       // Durée de cette pause (heures)
@@ -113,6 +115,15 @@ struct Reglages
    int             InpHeureFin;          // Heure de fin (24 = minuit)
    bool            InpVendredi;          // Tout fermer le vendredi soir
    int             InpVendrediHeure;     // Heure de fermeture du vendredi
+   //--- News (heures de Paris, en minutes depuis minuit)
+   bool            InpNews;              // Pas de nouveau trade dans ces plages, les jours d'annonces
+   int             InpNewsPays;          // 0 = États-Unis, 1 = et zone euro, 2 = et autres grandes économies
+   int             InpNewsImportance;    // 3 = annonces importantes seulement, 2 = moyennes aussi
+   int             InpNewsDebut1;        // Première plage : début
+   int             InpNewsFin1;          // Première plage : fin
+   int             InpNewsDebut2;        // Seconde plage : début
+   int             InpNewsFin2;          // Seconde plage : fin (égale au début = pas de plage)
+   int             InpNewsDecalage;      // Heure du courtier moins heure de Paris
 
    // Donne sa valeur au réglage nommé « cle ». Renvoie false si ce nom n'existe pas, ou si la valeur est illisible.
    bool Donner(const string cle, const string valeur)
@@ -184,6 +195,7 @@ struct Reglages
       ENTIER(InpEntreesMaxJour)
       //--- Protections
       DECIMAL(InpPerteJourPct)
+      DECIMAL(InpPerteSemainePct)
       DECIMAL(InpBaisseMaxPct)
       ENTIER(InpPertesSuite)
       ENTIER(InpPauseHeures)
@@ -193,6 +205,15 @@ struct Reglages
       ENTIER(InpHeureFin)
       OUINON(InpVendredi)
       ENTIER(InpVendrediHeure)
+      //--- News
+      OUINON(InpNews)
+      ENTIER(InpNewsPays)
+      ENTIER(InpNewsImportance)
+      ENTIER(InpNewsDebut1)
+      ENTIER(InpNewsFin1)
+      ENTIER(InpNewsDebut2)
+      ENTIER(InpNewsFin2)
+      ENTIER(InpNewsDecalage)
       return false;
    }
 };
